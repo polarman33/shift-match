@@ -17,6 +17,8 @@
 try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light" || smT === "dark") document.documentElement.setAttribute("data-theme", smT); } catch (e) {}</script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="schedule.css">
+<script src="config.js"></script>
+<script src="db.js"></script>
 </head>
 <body>
 <!-- Icons used around the app (drawn once, reused with <use href="#i-...">) -->
@@ -33,9 +35,46 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></symbol>
   <symbol id="i-auto" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
 </svg>
 
-<div id="app" class="screen">
+<!-- first time: join your friends' group, or start one -->
+<main id="welcome" class="screen center" hidden>
+  <div class="card auth">
+    <div class="logo" aria-hidden="true">SM</div>
+    <h1>SHIFT MATCH</h1>
+    <p class="muted">See the days you and your friends work together.</p>
+    <p id="welcomeOff" class="banner" hidden>This copy of the app isn't connected to its database yet.</p>
+    <form id="joinForm">
+      <label class="field">Got a code from a friend? <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="ABC 123" class="code-input"></label>
+      <button type="submit" class="btn primary wide" data-busy="Joining...">Join their group</button>
+    </form>
+    <div class="or"><span>or</span></div>
+    <form id="createForm">
+      <label class="field">Start a new group <input name="name" maxlength="40" autocomplete="off" placeholder="Group name, like Work friends"></label>
+      <label class="check" id="bringOld" hidden><input type="checkbox" name="bring" checked><span id="bringOldText"></span></label>
+      <button type="submit" class="btn wide" data-busy="Starting...">Start a group</button>
+    </form>
+    <p id="welcomeMsg" class="msg" role="alert"></p>
+  </div>
+</main>
+
+<!-- which person in the group is this phone? (notifications are for that person's shifts) -->
+<main id="whoami" class="screen center" hidden>
+  <form id="whoForm" class="card auth">
+    <div class="logo" aria-hidden="true">SM</div>
+    <h1>Who are you?</h1>
+    <p class="muted">In <b id="whoGroup"></b>. This phone's shift notifications will be for this person.</p>
+    <div class="group" id="whoPickWrap"><div id="whoPick" class="pills" role="radiogroup" aria-label="Pick your name"></div></div>
+    <label class="field" id="whoNameLabel">Not on the list? Type your name <input name="name" maxlength="40" autocomplete="given-name"></label>
+    <button type="submit" class="btn primary wide" data-busy="Saving...">Continue</button>
+    <button type="button" class="btn wide danger-ghost" id="whoBack" data-action="whoBack" hidden>Back</button>
+    <p id="whoMsg" class="msg" role="alert"></p>
+  </form>
+</main>
+
+<div id="app" class="screen" hidden>
   <header class="topbar">
     <div class="brand"><span class="logo sm" aria-hidden="true">SM</span><span>SHIFT MATCH</span></div>
     <nav class="tabs" aria-label="Sections">
@@ -44,9 +83,15 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
       <button type="button" data-tab="settings"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
     </nav>
     <div class="head-actions">
+      <button type="button" class="theme-btn" data-action="refresh" aria-label="Get the latest schedules" title="Get the latest schedules"><svg class="ic"><use href="#i-refresh"/></svg></button>
       <button type="button" class="theme-btn" id="themeBtn" data-action="toggleTheme" aria-label="Switch to dark mode"><svg class="ic"><use href="#i-moon"/></svg></button>
     </div>
   </header>
+
+  <p id="banner" class="banner" hidden></p>
+  <div id="skeleton" class="skl" role="status" aria-label="Loading" hidden>
+    <i style="height:110px"></i><i style="height:150px"></i><i style="height:320px"></i>
+  </div>
 
   <!-- ===== the calendar: which days everyone works together ===== -->
   <section id="tab-calendar" class="tab" hidden>
@@ -116,24 +161,17 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   <!-- ===== settings ===== -->
   <section id="tab-settings" class="tab" hidden>
     <div class="card m">
-      <h2>Picture reading</h2>
-      <p class="muted">Schedules are read by Groq's free AI. You need your own free key (one time):</p>
-      <ol class="steps">
-        <li>Go to <b>console.groq.com</b> and sign in (Google works).</li>
-        <li>Open <b>API Keys</b> and tap <b>Create API Key</b>.</li>
-        <li>Copy it and paste it below.</li>
-      </ol>
-      <form id="keyForm" class="key-row">
-        <label class="field">Groq key <input name="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="gsk_..."></label>
-        <button type="submit" class="btn primary">Save</button>
-      </form>
-      <p id="keyMsg" class="msg" role="status"></p>
-      <label class="field">AI model <select id="modelSelect"></select></label>
-      <p class="hint small">Only pictures you upload are sent to Groq to be read. Everything else stays on this phone.</p>
+      <span class="label">Your group</span>
+      <h2 id="groupName" class="group-name"></h2>
+      <p class="muted small" id="groupCount"></p>
+      <div class="code-box"><span class="label">Group code</span><b id="groupCode" class="code"></b></div>
+      <button type="button" class="btn primary wide" data-action="invite"><svg class="ic"><use href="#i-share"/></svg>Invite friends</button>
+      <p class="hint small">Friends open the invite link (or the app, and type the code) to join. Anyone with the code can see and change the group's schedules, so only send it to friends.</p>
+      <div class="me-row"><span>This phone is <b id="meNow"></b></span><button type="button" class="link" data-action="changeMe">Change</button></div>
     </div>
     <div class="card m">
       <h2>Shift notifications</h2>
-      <p class="muted">A notification before each of <b id="meName2">James</b>'s shifts, telling you who you're working with. Only your shifts, not your friends'.</p>
+      <p class="muted">A notification before each of <b id="meName2"></b>'s shifts, telling you who you're working with. Only your shifts, not your friends'.</p>
       <label class="field">Remind me
         <select id="leadSelect">
           <option value="30">30 minutes before</option>
@@ -160,14 +198,12 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
       </div>
     </div>
     <div class="card m">
-      <h2>Your data</h2>
-      <p class="muted">Schedules are saved on this phone only. Save a backup file to keep them or move them to another phone.</p>
+      <h2>Group data</h2>
+      <p class="muted">The group's schedules are saved online so everyone sees the same calendar. Pictures aren't kept: they're only read, then thrown away.</p>
       <div class="row">
         <button type="button" class="btn" data-action="exportData">Save a backup</button>
-        <label class="btn">Load a backup<input type="file" id="importInput" accept="application/json,.json" hidden></label>
+        <button type="button" class="btn danger-ghost" data-action="leaveGroup" data-busy="Leaving...">Leave this group</button>
       </div>
-      <p id="dataMsg" class="msg" role="status"></p>
-      <button type="button" class="btn danger-ghost" data-action="wipe">Delete everything</button>
     </div>
     <p class="hint small m">SHIFT MATCH version <span id="appVersion"></span></p>
   </section>

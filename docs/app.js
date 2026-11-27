@@ -1,34 +1,32 @@
 /* SHIFT MATCH
-   Upload pictures of work schedules (yours and your friends'), an AI reads the shifts, and the calendar shows the days
-   you all work together. Everything is saved on this phone (localStorage); only the pictures are sent to Groq to be read. */
+   A group of friends upload pictures of their work schedules, an AI reads the shifts, and the calendar shows the days
+   you all work together. The group's people and shifts live in Supabase (db.js); each phone remembers which person it
+   is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "1.1.0";
-  const GROQ = "https://api.groq.com/openai/v1";
-  const DEFAULT_MODEL = "qwen/qwen3.8-27b";
-  const VISION_RE = /qwen3\.\d+-\d+b|vision|-vl|vl-|scout|maverick|llava|muse|gemma-?3|pixtral/i;   // model names that can read pictures
+  const VERSION = "2.0.0";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const DB = window.SM_DB;
 
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const LS = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
     del(k) { try { localStorage.removeItem(k); } catch (e) {} },
   };
 
-  // ------------------------------------------------------------------ data
-  let data = LS.get("sm_data", null);
-  if (!data || !Array.isArray(data.people) || !Array.isArray(data.shifts)) data = { v: 1, people: [], shifts: [] };
-  let off = new Set(LS.get("sm_off", []));           // people switched off in "Compare"
-  function save() {
-    if (!LS.set("sm_data", data)) toast("Couldn't save on this phone (storage full or private mode)");
-    LS.set("sm_off", [...off].filter((id) => person(id)));
-    setTimeout(checkReminders, 0);   // shifts changed: re-plan the reminders
-  }
+  // ------------------------------------------------------------------ the group's data (a copy is kept on the phone for offline)
+  let groupId = LS.get("sm_group", null);
+  const blank = () => ({ group: null, people: [], shifts: [], me: null });
+  let data = blank();
+  { const c = LS.get("sm_cache", null); if (groupId && c && c.group && c.group.id === groupId) data = Object.assign(blank(), c); }
+  const saveCache = () => LS.set("sm_cache", data);
+  let off = new Set(LS.get("sm_off", []));           // people switched off in "Compare" (this phone only)
+  const saveOff = () => LS.set("sm_off", [...off].filter((id) => person(id)));
+
   const person = (id) => data.people.find((p) => p.id === id);
   const pc = (p) => `--pc:var(--p${(p ? p.color : 0) % COLORS})`;
   const initial = (p) => esc((p.name.trim()[0] || "?").toUpperCase());
@@ -39,21 +37,9 @@
     for (let i = 0; i < COLORS; i++) if (!used.includes(i)) return i;
     return data.people.length % COLORS;
   }
-  function addPerson(name) {
-    const p = { id: uid(), name: name.trim().slice(0, 40), color: nextColor() };
-    data.people.push(p); return p;
-  }
   function findPersonByName(name) { const n = name.trim().toLowerCase(); return data.people.find((p) => p.name.trim().toLowerCase() === n); }
-  // "you" (James): always on the list, and the only one who gets shift notifications
-  const ME_NAME = "James";
-  function ensureMe() {
-    if (data.me && person(data.me)) return false;
-    data.me = (findPersonByName(ME_NAME) || addPerson(ME_NAME)).id;
-    return true;
-  }
   const me = () => person(data.me);
   const isMe = (p) => !!p && p.id === data.me;
-  if (ensureMe()) LS.set("sm_data", data);
 
   // ------------------------------------------------------------------ dates + times
   const pad = (n) => String(n).padStart(2, "0");
@@ -103,7 +89,7 @@
     return m;
   }
   let DAYS = byDate();
-  // for one day: which of the compared people work, and whether it's everyone / some
+  // for one day: which of the compared people work, and whether it's everyone together / some
   function status(date) {
     const sel = selected(), list = DAYS.get(date) || [];
     const working = sel.filter((p) => list.some((sh) => sh.pid === p.id));
@@ -147,8 +133,9 @@
     t.textContent = msg; t.classList.remove("out"); t.hidden = false;
     t.style.animation = "none"; void t.offsetWidth; t.style.animation = "";
     clearTimeout(toastT);
-    toastT = setTimeout(() => { t.classList.add("out"); toastT = setTimeout(() => { t.hidden = true; t.classList.remove("out"); }, 170); }, 3200);
+    toastT = setTimeout(() => { t.classList.add("out"); toastT = setTimeout(() => { t.hidden = true; t.classList.remove("out"); }, 170); }, 3400);
   }
+  function banner(msg) { const b = $("#banner"); b.textContent = msg || ""; b.hidden = !msg; }
   function openDlg(d) { d.classList.remove("closing"); if (!d.open) d.showModal(); }
   function closeDlg(d) {
     if (!d || !d.open || d.classList.contains("closing")) return;
@@ -160,6 +147,13 @@
     d.addEventListener("cancel", (ev) => { ev.preventDefault(); closeDlg(d); });
     d.addEventListener("click", (ev) => { if (ev.target === d) closeDlg(d); });
   });
+  // a button shows it's working while a save is on its way, and can't be pressed twice
+  async function busy(btn, fn) {
+    if (btn && btn.disabled) return;
+    const label = btn && btn.textContent;
+    if (btn) { btn.disabled = true; if (btn.dataset.busy) btn.textContent = btn.dataset.busy; }
+    try { return await fn(); } finally { if (btn) { btn.disabled = false; if (btn.dataset.busy) btn.textContent = label; } }
+  }
 
   // ------------------------------------------------------------------ theme (same as CG BUDGETING)
   let themeT;
@@ -183,6 +177,145 @@
   }
   window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => showTheme(false));
 
+  // ------------------------------------------------------------------ screens: welcome (join / start a group) -> who are you -> the app
+  let whoBack = false;   // "Who are you?" opened from Settings (has a way back)
+  function screen() {
+    if (!groupId) return "welcome";
+    if (!data.group) return "loading";
+    if (!data.me || !person(data.me) || whoBack) return "whoami";
+    return "app";
+  }
+  function route() {
+    const s = screen();
+    $("#welcome").hidden = s !== "welcome";
+    $("#whoami").hidden = s !== "whoami";
+    $("#app").hidden = s !== "app" && s !== "loading";
+    $("#skeleton").hidden = s !== "loading";
+    $$(".tab").forEach((t) => { if (s === "loading") t.hidden = true; });
+    if (s === "welcome") renderWelcome();
+    else if (s === "whoami") renderWhoami();
+    else if (s === "app") showTab(tab, true);
+  }
+
+  // old version (1.x) kept everything on the phone: offer to bring it into a new group
+  const oldData = () => { const d = LS.get("sm_data", null); return d && Array.isArray(d.people) && Array.isArray(d.shifts) && d.shifts.length ? d : null; };
+  function renderWelcome() {
+    const ok = DB.configured();
+    $("#welcomeOff").hidden = ok;
+    $$("#welcome input, #welcome button").forEach((x) => { x.disabled = !ok; });
+    const old = oldData();
+    $("#bringOld").hidden = !old;
+    if (old) $("#bringOldText").textContent = `Add the ${old.shifts.length} ${old.shifts.length === 1 ? "shift" : "shifts"} already on this phone to the new group`;
+    const code = new URLSearchParams(location.search).get("join");
+    if (code && !$("#joinForm").elements.code.value) $("#joinForm").elements.code.value = code.toUpperCase();
+  }
+  function renderWhoami() {
+    $("#whoGroup").textContent = data.group ? data.group.name : "your group";
+    const cur = data.me;
+    $("#whoPick").innerHTML = data.people.map((p) =>
+      `<label><input type="radio" name="who" value="${p.id}"${p.id === cur ? " checked" : ""}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}</span></label>`).join("");
+    $("#whoPickWrap").hidden = !data.people.length;
+    $("#whoNameLabel").firstChild.textContent = data.people.length ? "Not on the list? Type your name " : "Your name ";
+    $("#whoBack").hidden = !whoBack;
+  }
+  function inGroup(g) {
+    groupId = g.id; LS.set("sm_group", g.id);
+    data = Object.assign(blank(), { group: { id: g.id, name: g.name, code: g.code } });
+    saveCache();
+    if (new URLSearchParams(location.search).has("join")) history.replaceState(null, "", location.pathname);
+  }
+  function leaveLocal(msg) {
+    groupId = null; LS.del("sm_group"); LS.del("sm_cache"); LS.del("sm_sent");
+    data = blank(); whoBack = false;
+    route();
+    if (msg) { const m = $("#welcomeMsg"); m.className = "msg"; m.textContent = msg; }
+  }
+  $("#joinForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const code = ev.target.elements.code.value.trim(), m = $("#welcomeMsg");
+    m.textContent = "";
+    if (!code) { m.textContent = "Type the code your friend sent you."; return; }
+    busy(ev.target.querySelector("button"), async () => {
+      try { inGroup(await DB.joinGroup(code)); route(); await pull(); }
+      catch (e) { m.textContent = e.message; }
+    });
+  });
+  $("#createForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const name = ev.target.elements.name.value.trim(), m = $("#welcomeMsg"), bring = !$("#bringOld").hidden && ev.target.elements.bring.checked;
+    m.textContent = "";
+    if (!name) { m.textContent = "Give your group a name, like \"Work friends\"."; ev.target.elements.name.focus(); return; }
+    busy(ev.target.querySelector("button"), async () => {
+      try {
+        const g = await DB.createGroup(name);
+        inGroup(g);
+        if (bring) await bringOld(g.id);
+        route(); await pull();
+        toast("Group started. Send your friends the code from Settings.");
+      } catch (e) { m.textContent = e.message; }
+    });
+  });
+  // copies 1.x's on-phone people and shifts into the new group (and who "you" were)
+  async function bringOld(gid) {
+    const old = oldData(); if (!old) return;
+    const map = {};
+    for (const p of old.people) { try { map[p.id] = (await DB.addPerson(gid, p.name, p.color)).id; } catch (e) { /* duplicate name: skip */ } }
+    const byP = {};
+    for (const s of old.shifts) if (map[s.pid] && validYmd(s.date)) (byP[s.pid] = byP[s.pid] || []).push({ date: s.date, start: normTime(s.start), end: normTime(s.end), note: s.note || "" });
+    for (const pid in byP) await DB.replaceShifts(gid, map[pid], byP[pid].filter((s) => !!s.start === !!s.end));
+    if (old.me && map[old.me]) await DB.setMe(gid, map[old.me]);
+    LS.set("sm_data_moved", old); LS.del("sm_data");
+  }
+  $("#whoForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const m = $("#whoMsg"), typed = ev.target.elements.name.value.trim();
+    const picked = (ev.target.querySelector('input[name="who"]:checked') || {}).value;
+    m.textContent = "";
+    if (!typed && !person(picked)) { m.textContent = data.people.length ? "Tap your name, or type it." : "Type your name."; return; }
+    busy(ev.target.querySelector('button[type="submit"]'), async () => {
+      try {
+        let pid = picked;
+        if (typed) { const same = findPersonByName(typed); pid = same ? same.id : (await DB.addPerson(groupId, typed, nextColor())).id; }
+        await DB.setMe(groupId, pid);
+        data.me = pid; whoBack = false; ev.target.elements.name.value = "";
+        saveCache(); await pull(true); route();
+        toast("Hi " + (person(pid) ? person(pid).name : typed) + "!");
+      } catch (e) { m.textContent = e.message; }
+    });
+  });
+  $("#whoPick").addEventListener("change", () => { $("#whoForm").elements.name.value = ""; });
+
+  // ------------------------------------------------------------------ getting the group's latest data
+  let lastPull = 0, pulling = null;
+  function pull(quiet) {
+    if (!groupId || !DB.configured()) return Promise.resolve();
+    if (pulling) return pulling;
+    pulling = (async () => {
+      try {
+        const d = await DB.load(groupId);
+        data = d; saveCache(); lastPull = Date.now(); banner("");
+        // rejoined the group: this phone still remembers who it was, so say so again
+        const was = LS.get("sm_me_" + groupId, null);
+        if (!data.me && was && person(was)) { data.me = was; DB.setMe(groupId, was).catch(() => {}); }
+        if (data.me) LS.set("sm_me_" + groupId, data.me);
+      } catch (e) {
+        if (e.kind === "forbidden" || e.kind === "rejoin") { leaveLocal(e.message.includes("signed out") ? e.message : "You're not in that group any more. Join again with its code."); return; }
+        if (e.kind === "offline") banner(data.group ? "You're offline. Showing the schedules saved on this phone." : e.message);
+        else if (quiet) banner(e.message); else toast(e.message);
+      } finally { pulling = null; }
+      DAYS = byDate(); route(); render(); checkReminders();
+    })();
+    return pulling;
+  }
+  // after a change: save it, then get the group's latest (so friends' changes show up too)
+  async function change(fn, okMsg) {
+    try { const r = await fn(); if (okMsg) toast(okMsg); await pull(true); return r === undefined ? true : r; }
+    catch (e) {
+      if (e.kind === "forbidden") { leaveLocal("You're not in that group any more. Join again with its code."); return false; }
+      throw e;
+    }
+  }
+
   // ------------------------------------------------------------------ tabs
   let tab = LS.get("sm_tab", "calendar");
   function showTab(t, keepScroll) {
@@ -205,7 +338,6 @@
     const sel = selected(), today = todayStr();
     renderMeNext();
 
-    // who to compare
     $("#whoPills").innerHTML = data.people.map((p) =>
       `<label><input type="checkbox" value="${p.id}"${off.has(p.id) ? "" : " checked"}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}</span></label>`).join("");
 
@@ -231,7 +363,6 @@
     cal.innerHTML = cells.join("");
     cal.classList.toggle("in", calAnim && !REDUCE); calAnim = false;
 
-    // summary + list of the month's days together
     const monthDays = [];
     for (let d = 1; d <= last.getDate(); d++) {
       const ds = ymd(new Date(viewY, viewM, d)), st = status(ds);
@@ -241,15 +372,13 @@
     if (sel.length < 2) {
       $("#heroLabel").textContent = data.people.length < 2 ? "Add a friend's schedule to compare" : "Pick at least 2 people to compare";
       $("#heroCount").innerHTML = "–";
-      $("#heroSub").textContent = data.people.length < 2 ? "Upload their schedule picture in Schedules." : "Tap names under Compare.";
+      $("#heroSub").textContent = data.people.length < 2 ? "Send your friends the group code (Settings), or upload their schedule yourself." : "Tap names under Compare.";
       $("#nextUp").hidden = true;
     } else {
       $("#heroLabel").textContent = sel.length === data.people.length ? "Days you all work together" : "Days " + names(sel) + " work together";
       $("#heroCount").innerHTML = `${allN}<small>${allN === 1 ? "day" : "days"} in ${esc(first.toLocaleDateString(undefined, { month: "long" }))}</small>`;
       $("#heroSub").textContent = someN ? `Plus ${someN} ${someN === 1 ? "day" : "days"} when some of you work, or work at different times.` : "";
-      // the next day everyone works, from today on
-      const futureDates = [...DAYS.keys()].filter((ds) => ds >= today).sort();
-      const nxt = futureDates.find((ds) => status(ds).kind === "all");
+      const nxt = [...DAYS.keys()].filter((ds) => ds >= today).sort().find((ds) => status(ds).kind === "all");
       $("#nextUp").hidden = !nxt;
       if (nxt) {
         const t = overlapText(overlap(nxt, sel));
@@ -266,11 +395,7 @@
 
   // ------------------------------------------------------------------ one day
   let dayOpen = null;
-  function openDay(ds) {
-    dayOpen = ds;
-    renderDay();
-    openDlg($("#dayDialog"));
-  }
+  function openDay(ds) { dayOpen = ds; renderDay(); openDlg($("#dayDialog")); }
   function renderDay() {
     const ds = dayOpen; if (!ds) return;
     $("#dayTitle").textContent = fmtDay(ds, { weekday: "long", month: "long", day: "numeric" });
@@ -286,7 +411,7 @@
     const rows = st.list.map((sh) => {
       const p = person(sh.pid), sp = span(sh);
       const bar = sp ? `<div class="timeline"><i style="${pc(p)};left:${(sp[0] / 1440) * 100}%;width:${(Math.min(sp[1], 1440) - sp[0]) / 1440 * 100}%"></i></div>` : "";
-      return `<li class="click" data-shift="${sh.id}">${badge(p)}<div class="grow"><div class="title">${esc(p.name)}</div>` +
+      return `<li class="click" data-shift="${sh.id}">${badge(p)}<div class="grow"><div class="title">${esc(p.name)}${isMe(p) ? " (you)" : ""}</div>` +
         `<div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div>${bar}</div><span class="edit">Edit</span></li>`;
     });
     const offPeople = data.people.filter((p) => !st.list.some((sh) => sh.pid === p.id));
@@ -315,32 +440,34 @@
   }
 
   // ------------------------------------------------------------------ settings tab
-  function modelList() {
-    const cached = LS.get("sm_models", []);
-    const list = [...new Set([LS.get("sm_model", DEFAULT_MODEL), DEFAULT_MODEL, ...cached])].filter(Boolean);
-    return list.sort((a, b) => (VISION_RE.test(b) ? 1 : 0) - (VISION_RE.test(a) ? 1 : 0));
-  }
+  const inviteLink = () => location.origin + location.pathname + "?join=" + (data.group ? data.group.code : "");
   function renderSettings() {
-    const key = LS.get("sm_key", "");
-    const f = $("#keyForm").elements.key;
-    if (document.activeElement !== f) f.value = key;
-    if (!$("#keyMsg").textContent) { $("#keyMsg").className = "msg" + (key ? " ok" : ""); $("#keyMsg").textContent = key ? "Key saved on this phone." : ""; }
-    const cur = LS.get("sm_model", DEFAULT_MODEL);
-    $("#modelSelect").innerHTML = modelList().map((m) => `<option value="${esc(m)}"${m === cur ? " selected" : ""}>${esc(m)}${VISION_RE.test(m) ? " (reads pictures)" : ""}</option>`).join("");
+    const g = data.group || {};
+    $("#groupName").textContent = g.name || "";
+    $("#groupCode").textContent = g.code ? g.code.slice(0, 3) + " " + g.code.slice(3) : "";
+    $("#groupCount").textContent = `${data.people.length} ${data.people.length === 1 ? "person" : "people"} on the calendar`;
+    $("#meNow").textContent = me() ? me().name : "nobody yet";
     $("#appVersion").textContent = VERSION;
     renderNotif();
+  }
+  async function invite() {
+    const g = data.group; if (!g) return;
+    const text = `Join "${g.name}" on Shift Match to see the days we work together. Code: ${g.code}`;
+    if (navigator.share) { try { await navigator.share({ title: "Shift Match", text, url: inviteLink() }); return; } catch (e) { if (e && e.name === "AbortError") return; } }
+    try { await navigator.clipboard.writeText(text + "\n" + inviteLink()); toast("Invite copied. Paste it in a message to your friends."); }
+    catch (e) { prompt("Copy this and send it to your friends:", text + " " + inviteLink()); }
   }
 
   function render() {
     DAYS = byDate();
+    if (screen() !== "app") return;
     if (tab === "calendar") renderCalendar();
     else if (tab === "schedules") renderSchedules();
     else renderSettings();
     if ($("#dayDialog").open) renderDay();
   }
 
-  // ------------------------------------------------------------------ reading pictures with the AI
-  // shrink to a sharp-enough JPEG (keeps the request small and fast)
+  // ------------------------------------------------------------------ reading pictures with the AI (through the group's server)
   function shrink(file) {
     return new Promise((resolve, reject) => {
       const url = URL.createObjectURL(file), img = new Image();
@@ -356,55 +483,6 @@
       img.src = url;
     });
   }
-  function prompt(name) {
-    const t = new Date();
-    return `You read photos and screenshots of work schedules.
-Today is ${t.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" })} (${ymd(t)}).
-This picture is the work schedule of "${name}". If it lists several people, only take the shifts for ${name} (match the name loosely: first name, last name, nickname or initials). If it only shows one person's shifts, take those.
-
-Return only JSON in this exact shape:
-{"person_found": true, "shifts": [{"date": "YYYY-MM-DD", "start": "HH:MM", "end": "HH:MM", "note": ""}], "notes": ""}
-
-Rules:
-- One entry per shift worked. Leave out days off (OFF, blank, X, RTO, PTO, vacation, holiday, request off).
-- Use 24-hour times, like "09:00" and "17:30". If a shift ends after midnight, the end time is just smaller than the start.
-- If a day is marked as working but has no times, use "" for start and end.
-- If the year isn't shown, pick the year that puts the dates closest to today. Work out dates from week headers like "Week of 11/24" when only weekdays are shown.
-- "note" is for a short label written on the shift (like a role or station), else "".
-- If ${name} isn't on the schedule, set "person_found" to false and return an empty list.
-- "notes" is one short sentence about anything you weren't sure of, else "".`;
-  }
-  function apiError(status, text) {
-    let msg = ""; try { msg = (JSON.parse(text).error || {}).message || ""; } catch (e) { msg = text || ""; }
-    const low = msg.toLowerCase();
-    if (status === 401) return "The Groq key isn't working. Check it in Settings.";
-    if (status === 429) return "Groq's free limit was reached for now. Wait a minute and try again.";
-    if (status === 413 || low.includes("too large")) return "That picture is too big. Try a screenshot or crop it.";
-    if (low.includes("model") && (low.includes("not found") || low.includes("decommission") || low.includes("does not exist") || low.includes("not support") || low.includes("access"))) {
-      return "The AI model in Settings can't read pictures right now. Pick another one under Settings > AI model.";
-    }
-    return "Couldn't read the picture (" + (status || "no connection") + ")" + (msg ? ": " + msg.slice(0, 160) : ".");
-  }
-  async function callAI(dataUrl, name, json) {
-    const body = {
-      model: LS.get("sm_model", DEFAULT_MODEL), temperature: 0.1, max_completion_tokens: 3000,
-      messages: [{ role: "user", content: [{ type: "text", text: prompt(name) }, { type: "image_url", image_url: { url: dataUrl } }] }],
-    };
-    if (json) body.response_format = { type: "json_object" };
-    let res;
-    try {
-      res = await fetch(GROQ + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + LS.get("sm_key", ""), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    } catch (e) { throw new Error("No internet connection, or Groq couldn't be reached."); }
-    const text = await res.text();
-    if (!res.ok) {
-      // some models don't take JSON mode together with pictures: try once more without it
-      if (json && res.status === 400 && /response_format|json/i.test(text)) return callAI(dataUrl, name, false);
-      throw new Error(apiError(res.status, text));
-    }
-    let content = "";
-    try { content = JSON.parse(text).choices[0].message.content || ""; } catch (e) { throw new Error("Groq sent back something unexpected. Try again."); }
-    return parseAI(content);
-  }
   function parseAI(content) {
     const s = String(content).replace(/<think>[\s\S]*?<\/think>/gi, "");
     const a = s.indexOf("{"), b = s.lastIndexOf("}");
@@ -415,6 +493,7 @@ Rules:
     })).filter((x) => validYmd(x.date));
     return { found: j.person_found !== false, shifts, notes: String(j.notes || "").trim() };
   }
+  async function readPicture(file, name) { return parseAI(await DB.readSchedule(await shrink(file), name, todayStr())); }
 
   // ------------------------------------------------------------------ upload flow
   let up = null;   // { files, urls, step: "who"|"reading"|"review", pid, name }
@@ -423,7 +502,7 @@ Rules:
     if (!files.length) { toast("Pick a picture of a schedule"); return; }
     if (up) up.urls.forEach((u) => URL.revokeObjectURL(u));
     up = { files, urls: files.map((f) => URL.createObjectURL(f)), step: "who", pid: LS.get("sm_lastWho", "") };
-    if (!person(up.pid)) up.pid = data.me && person(data.me) ? data.me : "new";
+    if (!person(up.pid)) up.pid = me() ? data.me : "new";
     $("#thumbs").innerHTML = up.urls.map((u, i) => `<img src="${u}" alt="Schedule picture ${i + 1}">`).join("");
     $("#uploadForm").elements.newName.value = "";
     renderUpload();
@@ -436,11 +515,11 @@ Rules:
     $("#stepReview").hidden = up.step !== "review";
     $("#uploadMsg").textContent = up.msg || ""; $("#uploadMsg").className = "msg";
     const go = $("#uploadGo");
-    go.disabled = up.step === "reading";
+    go.disabled = up.step === "reading" || !!up.saving;
     if (up.step === "who") {
       $("#uploadTitle").textContent = "Whose schedule is this?";
       $("#uploadWho").innerHTML = data.people.map((p) =>
-        `<label><input type="radio" name="who" value="${p.id}"${up.pid === p.id ? " checked" : ""}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}</span></label>`).join("") +
+        `<label><input type="radio" name="who" value="${p.id}"${up.pid === p.id ? " checked" : ""}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}${isMe(p) ? " (you)" : ""}</span></label>`).join("") +
         `<label><input type="radio" name="who" value="new"${up.pid === "new" ? " checked" : ""}><span>+ New person</span></label>`;
       $("#newPersonField").hidden = up.pid !== "new";
       go.textContent = "Read schedule";
@@ -450,7 +529,7 @@ Rules:
     } else {
       $("#uploadTitle").textContent = up.name + "'s shifts";
       const n = $$("#reviewList li").filter((li) => $(".tick", li).checked).length;
-      go.textContent = n ? `Save ${n} ${n === 1 ? "shift" : "shifts"}` : "Save";
+      go.textContent = up.saving ? "Saving..." : n ? `Save ${n} ${n === 1 ? "shift" : "shifts"}` : "Save";
     }
   }
   function reviewRow(sh) {
@@ -471,13 +550,12 @@ Rules:
         const same = findPersonByName(name); if (same) { up.pid = same.id; name = same.name; }
       } else if (person(up.pid)) name = person(up.pid).name;
       else { msg.textContent = "Pick whose schedule it is."; return; }
-      if (!LS.get("sm_key", "")) { msg.innerHTML = 'Add your free Groq key first, in <button type="button" class="link" data-action="goKey">Settings</button>.'; return; }
       up.name = name; up.step = "reading"; up.msg = ""; renderUpload();
       const found = [], notes = []; let missing = 0;
       try {
         for (let i = 0; i < up.files.length; i++) {
           $("#readingText").textContent = up.files.length > 1 ? `Reading picture ${i + 1} of ${up.files.length}...` : "Reading the schedule...";
-          const r = await callAI(await shrink(up.files[i]), name, true);
+          const r = await readPicture(up.files[i], name);
           if (!r.found) missing++;
           found.push(...r.shifts); if (r.notes) notes.push(r.notes);
         }
@@ -486,7 +564,6 @@ Rules:
         up.step = "who"; up.msg = e.message; renderUpload(); return;
       }
       if (!up || !$("#uploadDialog").open) return;
-      // one row per date+start (two pictures of the same week shouldn't double up)
       const seen = new Set(), rows = [];
       found.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start)).forEach((s) => { const k = s.date + s.start; if (!seen.has(k)) { seen.add(k); rows.push(s); } });
       up.step = "review";
@@ -499,26 +576,27 @@ Rules:
       renderUpload();
       return;
     }
-    if (up.step === "review") {
+    if (up.step === "review" && !up.saving) {
       const rows = $$("#reviewList li").filter((li) => $(".tick", li).checked).map((li) => ({
         date: $('[name="d"]', li).value, start: $('[name="s"]', li).value, end: $('[name="e"]', li).value, note: $('[name="n"]', li).value,
       }));
       if (rows.some((r) => !validYmd(r.date))) { msg.textContent = "One of the days has no date. Fix it or untick it."; return; }
       if (rows.some((r) => !!r.start !== !!r.end)) { msg.textContent = "Give each shift both times, or leave both empty."; return; }
       if (!rows.length) { msg.textContent = "Nothing ticked to save."; return; }
-      let p = up.pid === "new" ? (findPersonByName(up.name) || addPerson(up.name)) : person(up.pid);
-      if (!p) p = addPerson(up.name);
-      // the new picture wins for its dates: that person's old shifts on those days are replaced
-      const dates = new Set(rows.map((r) => r.date));
-      data.shifts = data.shifts.filter((sh) => !(sh.pid === p.id && dates.has(sh.date)));
-      rows.forEach((r) => data.shifts.push({ id: uid(), pid: p.id, date: r.date, start: r.start, end: r.end, note: r.note }));
-      off.delete(p.id);
-      LS.set("sm_lastWho", p.id);
-      save();
-      const firstDate = rows.map((r) => r.date).sort()[0], fd = parseYmd(firstDate);
+      up.saving = true; renderUpload();
+      const u = up;
+      try {
+        await change(async () => {
+          let pid = u.pid !== "new" && person(u.pid) ? u.pid : (findPersonByName(u.name) || {}).id;
+          if (!pid) pid = (await DB.addPerson(groupId, u.name, nextColor())).id;
+          await DB.replaceShifts(groupId, pid, rows);
+          off.delete(pid); saveOff(); LS.set("sm_lastWho", pid);
+        });
+      } catch (e) { u.saving = false; if (up === u) { up.msg = e.message; renderUpload(); } return; }
+      const fd = parseYmd(rows.map((r) => r.date).sort()[0]);
       viewY = fd.getFullYear(); viewM = fd.getMonth(); calAnim = true;
       closeDlg($("#uploadDialog"));
-      toast(`Saved ${rows.length} ${rows.length === 1 ? "shift" : "shifts"} for ${p.name}`);
+      toast(`Saved ${rows.length} ${rows.length === 1 ? "shift" : "shifts"} for ${u.name}`);
       showTab("calendar");
     }
   }
@@ -529,7 +607,7 @@ Rules:
     if (!data.people.length) { toast("Add a person first"); openPerson(null); return; }
     editShift = sh || null;
     const f = $("#shiftForm").elements;
-    const pid = sh ? sh.pid : (person(LS.get("sm_lastWho", "")) ? LS.get("sm_lastWho", "") : data.people[0].id);
+    const pid = sh ? sh.pid : (me() ? data.me : data.people[0].id);
     $("#shiftTitle").textContent = sh ? "Edit shift" : "Add a shift";
     $("#shiftWho").innerHTML = data.people.map((p) =>
       `<label><input type="radio" name="pid" value="${p.id}"${p.id === pid ? " checked" : ""}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}</span></label>`).join("");
@@ -545,10 +623,12 @@ Rules:
     if (!person(pid)) { m.textContent = "Pick who works this shift."; return; }
     if (!validYmd(f.date.value)) { m.textContent = "Pick a date."; return; }
     if (!!f.start.value !== !!f.end.value) { m.textContent = "Add both times, or leave both empty."; return; }
-    const v = { pid, date: f.date.value, start: f.start.value, end: f.end.value, note: f.note.value.trim().slice(0, 80) };
-    if (editShift) Object.assign(editShift, v); else data.shifts.push(Object.assign({ id: uid() }, v));
-    LS.set("sm_lastWho", pid);
-    save(); closeDlg($("#shiftDialog")); toast(editShift ? "Shift updated" : "Shift added"); render();
+    const v = { id: editShift ? editShift.id : undefined, pid, date: f.date.value, start: f.start.value, end: f.end.value, note: f.note.value.trim().slice(0, 80) };
+    const was = editShift;
+    busy(ev.target.querySelector('button[type="submit"]'), async () => {
+      try { await change(() => DB.saveShift(groupId, v)); closeDlg($("#shiftDialog")); toast(was ? "Shift updated" : "Shift added"); }
+      catch (e) { m.textContent = e.message; }
+    });
   });
 
   let editPerson = null;
@@ -561,80 +641,36 @@ Rules:
     $("#colorPicker").innerHTML = Array.from({ length: COLORS }, (_, i) =>
       `<label><input type="radio" name="color" value="${i}"${i === color % COLORS ? " checked" : ""} aria-label="Colour ${i + 1}"><span style="--pc:var(--p${i})"></span></label>`).join("");
     const n = p ? data.shifts.filter((sh) => sh.pid === p.id).length : 0;
-    $("#personShifts").textContent = (isMe(p) ? "This is you. Shift notifications are only for your shifts. " : "") +
-      (p ? `${n} ${n === 1 ? "shift" : "shifts"} saved. To add more, upload another picture of ${isMe(p) ? "your" : "their"} schedule.` : "Then upload their schedule picture, or add shifts by tapping a day on the calendar.");
+    $("#personShifts").textContent = (isMe(p) ? "This is you. Shift notifications on this phone are for your shifts. " : "") +
+      (p ? `${n} ${n === 1 ? "shift" : "shifts"} coming up or recent. To add more, upload another picture of ${isMe(p) ? "your" : "their"} schedule.` : "Then upload their schedule picture, or add shifts by tapping a day on the calendar.");
     $("#personDelete").hidden = !p || isMe(p); $("#personMsg").textContent = "";
     openDlg($("#personDialog"));
   }
   $("#personForm").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const f = ev.target.elements, name = f.name.value.trim(), color = +((ev.target.querySelector('input[name="color"]:checked') || {}).value || 0);
-    const same = findPersonByName(name);
-    if (!name) { $("#personMsg").textContent = "Type a name."; return; }
-    if (same && same !== editPerson) { $("#personMsg").textContent = name + " is already added."; return; }
-    if (editPerson) { editPerson.name = name.slice(0, 40); editPerson.color = color; }
-    else { const p = addPerson(name); p.color = color; }
-    save(); closeDlg($("#personDialog")); toast(editPerson ? "Saved" : name + " added"); render();
+    const same = findPersonByName(name), m = $("#personMsg"), was = editPerson;
+    if (!name) { m.textContent = "Type a name."; return; }
+    if (same && same !== editPerson) { m.textContent = name + " is already in the group."; return; }
+    busy(ev.target.querySelector('button[type="submit"]'), async () => {
+      try {
+        await change(() => (was ? DB.updatePerson(was.id, { name, color }) : DB.addPerson(groupId, name, color)));
+        closeDlg($("#personDialog")); toast(was ? "Saved" : name + " added");
+      } catch (e) { m.textContent = e.message; }
+    });
   });
 
-  // ------------------------------------------------------------------ backup
+  // ------------------------------------------------------------------ backup (a file with the group's people and shifts)
   function exportData() {
-    const blob = new Blob([JSON.stringify({ app: "shift-match", version: VERSION, saved: new Date().toISOString(), me: data.me, people: data.people, shifts: data.shifts }, null, 1)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify({ app: "shift-match", version: VERSION, saved: new Date().toISOString(), group: data.group && data.group.name, people: data.people, shifts: data.shifts }, null, 1)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = `shift-match-backup-${todayStr()}.json`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-    const m = $("#dataMsg"); m.className = "msg ok"; m.textContent = "Backup saved to your downloads.";
+    toast("Backup saved to your downloads.");
   }
-  $("#importInput").addEventListener("change", async (ev) => {
-    const file = ev.target.files[0]; ev.target.value = "";
-    if (!file) return;
-    const m = $("#dataMsg");
-    try {
-      const j = JSON.parse(await file.text());
-      if (!Array.isArray(j.people) || !Array.isArray(j.shifts)) throw new Error();
-      const people = j.people.filter((p) => p && p.id && p.name).map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 40), color: (+p.color || 0) % COLORS }));
-      const ids = new Set(people.map((p) => p.id));
-      const shifts = j.shifts.filter((s) => s && ids.has(String(s.pid)) && validYmd(s.date)).map((s) => ({ id: String(s.id || uid()), pid: String(s.pid), date: s.date, start: normTime(s.start), end: normTime(s.end), note: String(s.note || "").slice(0, 80) }));
-      if (!confirm(`Load this backup? It has ${people.length} people and ${shifts.length} shifts, and replaces what's on this phone now.`)) return;
-      data = { v: 1, people, shifts, me: ids.has(String(j.me)) ? String(j.me) : null }; off = new Set(); ensureMe(); save(); render();
-      m.className = "msg ok"; m.textContent = "Backup loaded.";
-    } catch (e) { m.className = "msg"; m.textContent = "That file isn't a SHIFT MATCH backup."; }
-  });
-
-  // ------------------------------------------------------------------ Groq key + models
-  async function loadModels(key) {
-    const res = await fetch(GROQ + "/models", { headers: { Authorization: "Bearer " + key } });
-    if (res.status === 401) throw new Error("bad");
-    if (!res.ok) throw new Error("net");
-    const j = await res.json();
-    const ids = (j.data || []).filter((m) => m.active !== false).map((m) => m.id).filter((id) => !/whisper|tts|guard|playai|orpheus|compound/i.test(id));
-    LS.set("sm_models", ids);
-    const cur = LS.get("sm_model", DEFAULT_MODEL);
-    if (!ids.includes(cur)) {   // the saved model is gone: switch to one that reads pictures
-      const pick = ids.find((id) => id === DEFAULT_MODEL) || ids.find((id) => VISION_RE.test(id));
-      if (pick) LS.set("sm_model", pick);
-    }
-    return ids;
-  }
-  $("#keyForm").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
-    const key = ev.target.elements.key.value.trim(), m = $("#keyMsg");
-    if (!key) { LS.del("sm_key"); m.className = "msg"; m.textContent = "Key removed."; return; }
-    LS.set("sm_key", key);
-    m.className = "msg ok"; m.textContent = "Checking the key...";
-    try {
-      const ids = await loadModels(key);
-      m.className = "msg ok"; m.textContent = ids.some((id) => VISION_RE.test(id)) ? "Key works. You're ready to upload schedules." : "Key works, but Groq isn't listing a model that reads pictures right now.";
-    } catch (e) {
-      m.className = "msg"; m.textContent = e.message === "bad" ? "Groq says that key isn't right. Copy it again from console.groq.com." : "Key saved. Couldn't reach Groq to check it (no internet?).";
-    }
-    renderSettings();
-  });
-  $("#modelSelect").addEventListener("change", (ev) => { LS.set("sm_model", ev.target.value); toast("AI model changed"); });
 
   // ------------------------------------------------------------------ your shifts: who you're working with
-  // everyone else on the list who works at the same time as this shift (or the same day, when a time is missing)
   function withWhom(sh) {
     const mine = span(sh), together = [], sameDay = [];
     for (const p of data.people) {
@@ -656,7 +692,7 @@ Rules:
   }
   function withText(sh, long) {
     const w = withWhom(sh);
-    if (!w.together.length && !w.sameDay.length) return "No one else on your list is working then.";
+    if (!w.together.length && !w.sameDay.length) return "No one else in the group is working then.";
     let t = w.together.length ? "With " + names(w.together.map((x) => x.p)) : "";
     if (long && w.together.length) t = "With " + w.together.map((x) => `${x.p.name} (${x.when})`).join(", ");
     if (w.sameDay.length) t += (t ? ". " : "") + names(w.sameDay) + (w.sameDay.length === 1 ? " also works" : " also work") + " that day";
@@ -664,16 +700,16 @@ Rules:
   }
   const shiftStart = (sh) => { const d = parseYmd(sh.date); d.setMinutes(mins(sh.start) || 0); return d.getTime(); };
   function myNextShift() {
-    const now = Date.now(), today = todayStr();
-    return data.shifts.filter((sh) => sh.pid === data.me && (sh.start ? shiftStart(sh) + ((span(sh) || [0, 0])[1] - (span(sh) || [0, 0])[0]) * 60000 > now : sh.date >= today))
+    const nowT = Date.now(), today = todayStr();
+    return data.shifts.filter((sh) => sh.pid === data.me && (sh.start ? shiftStart(sh) + ((span(sh) || [0, 0])[1] - (span(sh) || [0, 0])[0]) * 60000 > nowT : sh.date >= today))
       .sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")))[0];
   }
   function renderMeNext() {
     const sh = myNextShift(), box = $("#meNext");
     box.hidden = !sh;
     if (!sh) return;
-    const now = Date.now(), st = sh.start ? shiftStart(sh) : 0;
-    const label = sh.start && st <= now ? "You're working now" : sh.date === todayStr() ? "Your shift today" : "Your next shift";
+    const st = sh.start ? shiftStart(sh) : 0;
+    const label = sh.start && st <= Date.now() ? "You're working now" : sh.date === todayStr() ? "Your shift today" : "Your next shift";
     box.dataset.day = sh.date;
     box.style.setProperty("--pc", `var(--p${(me() ? me().color : 0) % COLORS})`);
     $("#meNextLabel").textContent = label;
@@ -681,7 +717,7 @@ Rules:
     $("#meNextWith").textContent = withText(sh, true);
   }
 
-  // ------------------------------------------------------------------ notifications (only for your shifts, while the app is open)
+  // ------------------------------------------------------------------ notifications (only for this phone's person, while the app is open)
   const LEAD_DEFAULT = 60;
   const canNotify = () => "Notification" in window && "serviceWorker" in navigator;
   const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
@@ -698,7 +734,7 @@ Rules:
     const opts = { body, tag, icon: "icon-192.png", badge: "icon-192.png", data: { url: "./" } };
     const reg = await navigator.serviceWorker.getRegistration().catch(() => null);
     if (reg && reg.showNotification) return reg.showNotification(title, opts);
-    return new Notification(title, opts);   // computers without a service worker
+    return new Notification(title, opts);
   }
   function shiftNote(sh) {
     const ms = shiftStart(sh) - Date.now();
@@ -710,20 +746,20 @@ Rules:
   let notifT;
   async function checkReminders() {
     clearTimeout(notifT);
-    if (!notifOn()) return;
-    const now = Date.now(), L = lead() * 60000, sent = LS.get("sm_sent", {});
+    if (!notifOn() || !data.me) return;
+    const nowT = Date.now(), L = lead() * 60000, sent = LS.get("sm_sent", {});
     let nextAt = Infinity;
     for (const sh of data.shifts) {
-      if (sh.pid !== data.me || !sh.start) continue;               // only your shifts that have a start time
+      if (sh.pid !== data.me || !sh.start) continue;
       const st = shiftStart(sh), at = st - L, key = [sh.id, sh.date, sh.start, lead()].join("|");
-      if (now >= st) continue;
-      if (now >= at) {
-        if (!sent[key]) { const n = shiftNote(sh); try { await showNote(n.title, n.body, "shift-" + sh.id); sent[key] = now; } catch (e) {} }
+      if (nowT >= st) continue;
+      if (nowT >= at) {
+        if (!sent[key]) { const n = shiftNote(sh); try { await showNote(n.title, n.body, "shift-" + sh.id); sent[key] = nowT; } catch (e) {} }
       } else nextAt = Math.min(nextAt, at);
     }
-    for (const k in sent) if (now - sent[k] > 14 * 864e5) delete sent[k];
+    for (const k in sent) if (nowT - sent[k] > 14 * 864e5) delete sent[k];
     LS.set("sm_sent", sent);
-    if (nextAt < Infinity) notifT = setTimeout(checkReminders, Math.min(nextAt - now + 500, 2147483000));
+    if (nextAt < Infinity) notifT = setTimeout(checkReminders, Math.min(nextAt - nowT + 500, 2147483000));
   }
   function renderNotif() {
     const on = notifOn(), m = $("#notifMsg");
@@ -731,8 +767,7 @@ Rules:
     $("#notifBtn").classList.toggle("primary", !on);
     $("#notifTest").hidden = !on;
     $("#leadSelect").value = String(lead());
-    $("#meName2").textContent = me() ? me().name : ME_NAME;
-    if (m.dataset.keep) return;
+    $("#meName2").textContent = me() ? me().name : "your";
     m.className = "msg" + (on ? " ok" : "");
     if (on) m.textContent = "On. You'll get a notification " + $("#leadSelect").selectedOptions[0].textContent.toLowerCase() + " each of your shifts.";
     else if (!canNotify() && isIOS() && !standalone()) m.textContent = "On iPhone: open this in Safari, tap Share > Add to Home Screen, then open the app from your Home Screen to turn notifications on.";
@@ -741,7 +776,6 @@ Rules:
     else m.textContent = "";
   }
   async function toggleNotif() {
-    const m = $("#notifMsg"); delete m.dataset.keep;
     if (notifOn()) { LS.set("sm_notify", false); clearTimeout(notifT); renderNotif(); toast("Notifications off"); return; }
     if (!canNotify()) { renderNotif(); return; }
     let perm = Notification.permission;
@@ -761,19 +795,19 @@ Rules:
   // ------------------------------------------------------------------ clicks
   document.addEventListener("click", (ev) => {
     const t = ev.target.closest("[data-tab],[data-action],[data-day],[data-shift],[data-person]");
-    if (!t) return;
+    if (!t || t.disabled) return;
     if (t.dataset.tab) { showTab(t.dataset.tab); return; }
     if (t.dataset.day) { openDay(t.dataset.day); return; }
     if (t.dataset.shift) { const sh = data.shifts.find((s) => s.id === t.dataset.shift); if (sh) openShift(sh); return; }
-    if (t.dataset.person) { openPerson(person(t.dataset.person)); return; }
+    if (t.dataset.person) { const p = person(t.dataset.person); if (p) openPerson(p); return; }
     const a = t.dataset.action;
     if (a === "toggleTheme") applyTheme(isDark(theme()) ? "light" : "dark", true);
+    else if (a === "refresh") { busy(t, () => pull()).then(() => { if (!$("#banner").textContent) toast("Up to date"); }); }
     else if (a === "prevMonth" || a === "nextMonth") { const d = new Date(viewY, viewM + (a === "prevMonth" ? -1 : 1), 1); viewY = d.getFullYear(); viewM = d.getMonth(); calAnim = true; renderCalendar(); }
     else if (a === "today") { viewY = new Date().getFullYear(); viewM = new Date().getMonth(); calAnim = true; renderCalendar(); }
     else if (a === "upload") { showTab("schedules"); $("#fileInput").click(); }
     else if (a === "closeDialog") closeDlg(t.closest("dialog"));
     else if (a === "uploadGo") uploadGo();
-    else if (a === "goKey") { closeDlg($("#uploadDialog")); showTab("settings"); setTimeout(() => $("#keyForm").elements.key.focus(), 300); }
     else if (a === "addReviewRow") {
       const list = $("#reviewList"), lastD = $$('[name="d"]', list).map((i) => i.value).filter(validYmd).sort().pop();
       const d = lastD ? parseYmd(lastD) : new Date(); if (lastD) d.setDate(d.getDate() + 1);
@@ -783,33 +817,33 @@ Rules:
     else if (a === "addPerson") openPerson(null);
     else if (a === "addShiftDay") { const d = dayOpen; closeDlg($("#dayDialog")); setTimeout(() => openShift(null, d), REDUCE ? 0 : 280); }
     else if (a === "deleteShift" && editShift) {
-      data.shifts = data.shifts.filter((s) => s !== editShift); save(); closeDlg($("#shiftDialog")); toast("Shift deleted"); render();
+      const id = editShift.id;
+      busy(t, async () => { try { await change(() => DB.deleteShift(id)); closeDlg($("#shiftDialog")); toast("Shift deleted"); } catch (e) { $("#shiftMsg").textContent = e.message; } });
     }
     else if (a === "deletePerson" && editPerson && !isMe(editPerson)) {
-      if (!confirm(`Remove ${editPerson.name} and all of their shifts?`)) return;
+      if (!confirm(`Remove ${editPerson.name} and all of their shifts from the group?`)) return;
       const id = editPerson.id;
-      data.people = data.people.filter((p) => p.id !== id); data.shifts = data.shifts.filter((s) => s.pid !== id);
-      save(); closeDlg($("#personDialog")); toast("Removed"); render();
+      busy(t, async () => { try { await change(() => DB.deletePerson(id)); closeDlg($("#personDialog")); toast("Removed"); } catch (e) { $("#personMsg").textContent = e.message; } });
     }
     else if (a === "exportData") exportData();
     else if (a === "notifToggle") toggleNotif();
     else if (a === "notifTest") testNotif().catch(() => toast("Couldn't show a notification"));
-    else if (a === "wipe") {
-      if (!confirm("Delete all people and shifts from this phone? This can't be undone (unless you saved a backup).")) return;
-      data = { v: 1, people: [], shifts: [] }; off = new Set(); ensureMe(); save(); LS.del("sm_sent"); toast("Everything deleted"); render();
+    else if (a === "invite") invite();
+    else if (a === "changeMe") { whoBack = true; route(); window.scrollTo(0, 0); }
+    else if (a === "whoBack") { whoBack = false; route(); }
+    else if (a === "leaveGroup") {
+      if (!confirm(`Leave "${data.group ? data.group.name : "this group"}" on this phone? The group and its schedules stay for your friends. You can join again with the code.`)) return;
+      const gid = groupId;
+      busy(t, async () => { try { await DB.leaveGroup(gid); } catch (e) { if (e.kind === "offline") { toast(e.message); return; } } leaveLocal(""); toast("You left the group"); });
     }
   });
-  // a day in the "Together" list or the shift list inside the day sheet opens the right thing (handled above);
-  // the day sheet's own shift rows close the sheet first so the edit sheet isn't stacked under it
   $("#dayList").addEventListener("click", (ev) => { if (ev.target.closest("[data-shift]")) closeDlg($("#dayDialog")); }, true);
 
-  // compare pills
   $("#whoPills").addEventListener("change", (ev) => {
     const i = ev.target; if (!i.matches("input[type=checkbox]")) return;
     if (i.checked) off.delete(i.value); else off.add(i.value);
-    save(); renderCalendar();
+    saveOff(); renderCalendar();
   });
-  // upload: who + review ticks
   $("#uploadWho").addEventListener("change", (ev) => { up.pid = ev.target.value; up.msg = ""; renderUpload(); if (up.pid === "new") $("#uploadForm").elements.newName.focus(); });
   $("#reviewList").addEventListener("change", (ev) => {
     const li = ev.target.closest("li"); if (!li) return;
@@ -817,27 +851,40 @@ Rules:
     if (ev.target.name === "d") { const v = ev.target.value; li.querySelector(".small").textContent = validYmd(v) ? fmtDay(v, { weekday: "short" }) : ""; }
     renderUpload();
   });
-  $("#uploadForm").addEventListener("submit", (ev) => { ev.preventDefault(); uploadGo(); });   // Enter in the name box
+  $("#uploadForm").addEventListener("submit", (ev) => { ev.preventDefault(); uploadGo(); });
   $("#uploadDialog").addEventListener("close", () => { if (up) { up.urls.forEach((u) => URL.revokeObjectURL(u)); up = null; } });
   $("#fileInput").addEventListener("change", (ev) => { const fs = Array.from(ev.target.files || []); ev.target.value = ""; startUpload(fs); });
-  // drag a picture onto the box (computers)
   const dz = $("#dropZone");
   ["dragenter", "dragover"].forEach((e) => dz.addEventListener(e, (ev) => { ev.preventDefault(); dz.classList.add("over"); }));
   ["dragleave", "drop"].forEach((e) => dz.addEventListener(e, () => dz.classList.remove("over")));
   dz.addEventListener("drop", (ev) => { ev.preventDefault(); startUpload(ev.dataTransfer.files); });
   $("#themeSeg").addEventListener("change", (ev) => applyTheme(ev.target.value, true));
+  $("#joinForm").elements.code.addEventListener("input", (ev) => { const i = ev.target, p = i.selectionStart; i.value = i.value.toUpperCase(); try { i.setSelectionRange(p, p); } catch (e) {} });
 
   // ------------------------------------------------------------------ start
   showTheme(false);
-  showTab(tab, true);
-  // re-draw when the day changes or another tab of the app saved something
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { render(); checkReminders(); } });
-  window.addEventListener("storage", (ev) => { if (ev.key === "sm_data") { data = LS.get("sm_data", data); render(); } });
-  // reminders: right away (catches a shift that's coming up as the app opens), then every minute while it's open
-  checkReminders();
+  route();
+  pull(true);
+  // a link with ?join=CODE while already in a different group: offer to switch
+  {
+    const code = (new URLSearchParams(location.search).get("join") || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code && groupId && data.group && data.group.code !== code) {
+      setTimeout(() => {
+        if (confirm(`Switch to the group with code ${code}? You'll leave "${data.group.name}" on this phone.`)) {
+          DB.joinGroup(code).then((g) => { DB.leaveGroup(groupId).catch(() => {}); inGroup(g); route(); return pull(); }).catch((e) => toast(e.message));
+        } else history.replaceState(null, "", location.pathname);
+      }, 400);
+    } else if (code && groupId) history.replaceState(null, "", location.pathname);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    if (Date.now() - lastPull > 20000) pull(true); else { render(); checkReminders(); }
+  });
+  setInterval(() => { if (!document.hidden && Date.now() - lastPull > 180000) pull(true); }, 60000);
   setInterval(checkReminders, 60000);
+  window.addEventListener("online", () => pull(true));
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
-  window.SM = { parseAI, normTime, checkReminders, withText, shiftNote, overlap: (d, ids) => overlap(d, ids.map(person)), get data() { return data; } };   // for tests
+  window.SM = { parseAI, normTime, checkReminders, withText, shiftNote, pull, get data() { return data; } };   // for tests
 })();

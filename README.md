@@ -1,46 +1,48 @@
 # SHIFT MATCH
 
-Upload pictures of your and your friends' work schedules. The app reads them and shows on a calendar which days you all
-work together, and the hours you overlap. Same design as CG BUDGETING (light and dark mode, bottom tabs on phones).
+A group of friends upload pictures of their work schedules. The app reads them and shows on one shared calendar which
+days you all work together, and the hours you overlap. Same design as CG BUDGETING (light and dark mode, bottom tabs).
 
-## How it works
-* **Schedules**: tap *Upload a schedule picture*, pick whose schedule it is (or type a new name the way it's written on
-  the schedule), and tap *Read schedule*. If the picture has lots of people on it, only that person's shifts are taken.
-  Check the days and times it found, fix or untick anything wrong, and save. Uploading a new picture for the same days
-  replaces that person's old shifts on those days.
-* **Calendar**: a solid dark day means **everyone works together** (the hours overlap). A grey dashed day means only
-  some of you work, or you all work but at different times. Coloured dots show who works. Tap a day to see everyone's
-  hours and when you overlap, or to add/edit a shift by hand. Use *Compare* to pick which people count.
-* **You (James)**: James is always on the list as "you" (can be renamed, can't be removed). The Calendar starts with
-  a *Your next shift* card saying who you're working with and when you overlap.
-* **Shift notifications** (Settings): a notification 30 min to 12 hours before each of **James's** shifts only, e.g.
-  "Work in 1 hr · 2 PM / Today · 2 – 10 PM / With Sam (2 – 6 PM), Jo (whole shift)". They only come while the app is
-  open or just switched away from (there's no server, and iPhone pauses web apps soon after you leave them). Opening
-  the app sends any reminder that's due. On iPhone the app must be added to the Home Screen (iOS 16.4+) and opened from
-  there before notifications can be turned on, and it has to be on an https address (see below).
-* **Settings**: your free Groq key (reads the pictures), notifications, light/dark mode, backup file save/load, delete everything.
+## How it works (version 2)
+* **Groups**: the first person starts a group and gets a 6-letter code. Friends open the invite link (Settings >
+  *Invite friends*) or type the code to join. Everyone in the group sees the same people and shifts.
+* **Who are you?**: after joining, each phone picks its own name (or adds it). Notifications on that phone are for that
+  person's shifts only. Change it any time in Settings.
+* **Schedules**: tap *Upload a schedule picture*, pick whose schedule it is (yours is picked already, or type a new
+  name the way it's written on the schedule), and tap *Read schedule*. If the picture has lots of people on it, only
+  that person's shifts are taken. Check the days and times, fix or untick anything wrong, and save. A new picture for
+  the same days replaces that person's old shifts on those days.
+* **Calendar**: *Your next shift* (who you're working with). A solid dark day means **everyone works together** (the
+  hours overlap); a grey dashed day means only some of you work, or you all work at different times. Coloured dots show
+  who works. Tap a day for everyone's hours, or to add/edit a shift by hand. *Compare* picks which people count (this
+  phone only). The refresh button at the top gets friends' latest changes (it also happens when the app is opened).
+* **Shift notifications** (Settings): 30 min to 12 hours before each of *your* shifts, e.g. "Work in 1 hr · 2 PM /
+  Today · 2 – 10 PM / With Sam (2 – 6 PM), Jo (whole shift)". They only come while the app is open or just switched
+  away from; opening the app sends any reminder that's due. On iPhone the app must be on the Home Screen (iOS 16.4+).
+* The group's people and shifts are stored in Supabase. Pictures are only read (by Groq, through the `read-schedule`
+  Edge Function holding the shared Groq key) and never kept. Each phone can read 40 pictures a day.
+* Upgrading from version 1: starting a group offers to bring the schedules that were saved on the phone.
 
-Everything is saved on the phone only. Only the pictures you upload are sent to Groq to be read.
-
-## Get a Groq key (free, one time)
-console.groq.com > sign in > API Keys > Create API Key > paste it in the app's Settings. The app uses the
-`qwen/qwen3.8-27b` model (Groq's picture-reading model, still marked "preview" by Groq). If Groq ever retires it,
-saving the key again refreshes the model list and you can pick another one under Settings > AI model.
+**First-time setup of the online part: [SETUP.md](SETUP.md).**
 
 ## Putting it on your phone
 **Live at https://polarman33.github.io/shift-match/** (GitHub Pages, repo `polarman33/shift-match`, served from `docs/`).
 
 iPhone: open that address in **Safari** > Share > **Add to Home Screen** > open Shift Match from the Home Screen >
-Settings > Shift notifications > Turn on > Allow. (Android: Chrome menu > Install app.)
-
-For a quick try without the internet copy: double-click `run_on_phone.bat` and open the address it shows on a phone on
-the same Wi-Fi (no notifications that way, and only while the computer is on).
+join or start a group > Settings > Shift notifications > Turn on > Allow. (Android: Chrome menu > Install app.)
 
 ## Publishing an update
 Change the files in `docs/`, bump `VERSION` in `docs/app.js` and `V` in `docs/sw.js`, then in this folder:
 `git add -A && git commit -m "what changed" && git push`. The site updates about a minute later; the app picks it up
-the next time it's opened with internet.
+the next time it's opened with internet. Database changes: edit `supabase/01_setup.sql` and run it again in the SQL
+Editor (it's safe to re-run). Function changes: paste the new `index.ts` into the function's editor and deploy.
+
+## Testing
+* `node tests/test_sql.mjs`: runs the real database setup on a built-in Postgres and checks the group rules (42 checks).
+* `node tests/test_function.mjs`: the picture-reader function with a fake Groq and database (25 checks).
+* `node tests/fake_supabase.js` then open http://127.0.0.1:5631/: the whole app against a fake Supabase and a fake
+  picture reader (open http://localhost:5631/ in another tab to be a second phone).
 
 ## Files
-`docs/` is the whole app (index.html, style.css from CG BUDGETING, schedule.css, app.js, sw.js, icons).
-`tools/make_icons.js` remakes the icons.
+`docs/` is the whole app (index.html, style.css from CG BUDGETING, schedule.css, app.js, db.js, config.js, sw.js, icons).
+`supabase/` is the database setup and the picture-reader function. `tools/make_icons.js` remakes the icons.

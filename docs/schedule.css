@@ -100,6 +100,24 @@ input.mini { min-height: 40px !important; margin: 0 !important; padding: 6px 8px
 .shift-form { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .shift-form .full { grid-column: 1 / -1; }
 
+/* welcome / who are you */
+.code-input { text-transform: uppercase; letter-spacing: .18em; font-weight: 800 !important; font-size: 20px !important; text-align: center; }
+.or { display: flex; align-items: center; gap: 12px; margin: 18px 0 14px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.check { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--text); flex: 0 0 auto; }
+#whoami .pills { margin-bottom: 6px; }
+#whoami .btn.wide + .btn.wide { margin-top: 8px; }
+#welcome .banner { margin-top: 10px; }
+
+/* settings: the group */
+.group-name { font-size: 22px; margin: 2px 0 2px; }
+.code-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 12px; padding: 12px 16px; border-radius: var(--r-sm); background: var(--surface2); }
+.code-box .label { margin: 0; }
+.code { font-size: 24px; font-weight: 800; letter-spacing: .14em; font-variant-numeric: tabular-nums; user-select: all; }
+.me-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.head-actions .theme-btn:disabled .ic { animation: spin .8s linear infinite; }
+
 /* people + settings */
 .colors { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 14px; }
 .colors label { position: relative; }
