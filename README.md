@@ -28,12 +28,19 @@ console.groq.com > sign in > API Keys > Create API Key > paste it in the app's S
 saving the key again refreshes the model list and you can pick another one under Settings > AI model.
 
 ## Putting it on your phone
-* **Quick try (same Wi-Fi):** double-click `run_on_phone.bat`, open the address it shows on your phone.
-  Works only while the computer is on and the window is open.
-* **For good:** put the `docs` folder on a free host with https (GitHub Pages, like CG BUDGETING's website), open it on
-  your phone, then *Share > Add to Home Screen* (iPhone) or *menu > Install app* (Android). It then opens like an app,
-  works offline, and keeps your schedules.
+**Live at https://polarman33.github.io/shift-match/** (GitHub Pages, repo `polarman33/shift-match`, served from `docs/`).
+
+iPhone: open that address in **Safari** > Share > **Add to Home Screen** > open Shift Match from the Home Screen >
+Settings > Shift notifications > Turn on > Allow. (Android: Chrome menu > Install app.)
+
+For a quick try without the internet copy: double-click `run_on_phone.bat` and open the address it shows on a phone on
+the same Wi-Fi (no notifications that way, and only while the computer is on).
+
+## Publishing an update
+Change the files in `docs/`, bump `VERSION` in `docs/app.js` and `V` in `docs/sw.js`, then in this folder:
+`git add -A && git commit -m "what changed" && git push`. The site updates about a minute later; the app picks it up
+the next time it's opened with internet.
 
 ## Files
-`docs/` is the whole app (GitHub Pages serves this folder) (index.html, style.css from CG BUDGETING, schedule.css, app.js, sw.js, icons).
+`docs/` is the whole app (index.html, style.css from CG BUDGETING, schedule.css, app.js, sw.js, icons).
 `tools/make_icons.js` remakes the icons.
