@@ -146,7 +146,7 @@
     if (r.status === 401 && retry) { await refresh(); return readSchedule(image, name, today, false); }
     let j = null; try { j = await r.json(); } catch (e) { }
     if (r.status === 404 && !(j && j.error)) throw new DbError("Picture reading isn't set up yet: the read-schedule function isn't in Supabase (see SETUP.md).");
-    if (!r.ok || !j || !j.ok) throw new DbError((j && j.error) || "Couldn't read the picture (" + r.status + "). Try again.");
+    if (!r.ok || !j || !j.ok) throw new DbError((j && j.error) || "Couldn't read the picture (" + r.status + "). Try again.", (j && j.code) || "error");
     return j.text;
   }
 

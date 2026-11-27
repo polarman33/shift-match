@@ -493,7 +493,17 @@
     })).filter((x) => validYmd(x.date));
     return { found: j.person_found !== false, shifts, notes: String(j.notes || "").trim() };
   }
-  async function readPicture(file, name) { return parseAI(await DB.readSchedule(await shrink(file), name, todayStr())); }
+  async function readPicture(file, name) {
+    const img = await shrink(file);
+    try { return parseAI(await DB.readSchedule(img, name, todayStr())); }
+    catch (e) {
+      if (e.kind !== "busy") throw e;
+      // Groq's free plan sometimes says "busy" for a moment: wait a few seconds and try once more
+      $("#readingText").textContent = "The AI is busy, trying again...";
+      await new Promise((r) => setTimeout(r, 5000));
+      return parseAI(await DB.readSchedule(img, name, todayStr()));
+    }
+  }
 
   // ------------------------------------------------------------------ upload flow
   let up = null;   // { files, urls, step: "who"|"reading"|"review", pid, name }
