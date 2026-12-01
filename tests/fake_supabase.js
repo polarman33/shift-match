@@ -8,7 +8,7 @@ const DOCS = path.join(__dirname, "..", "docs"), PORT = +(process.argv[2] || 563
 const id = () => crypto.randomUUID();
 const db = { groups: [], people: [], group_members: [], shifts: [] };
 const tokens = new Map();   // access token -> user id ; "r:"+refresh -> user id
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const member = (uid, gid) => db.group_members.some((m) => m.user_id === uid && m.group_id === gid);
 const myGroups = (uid) => new Set(db.group_members.filter((m) => m.user_id === uid).map((m) => m.group_id));
 

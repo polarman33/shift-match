@@ -45,4 +45,4 @@ Editor (it's safe to re-run). Function changes: paste the new `index.ts` into th
 
 ## Files
 `docs/` is the whole app (index.html, style.css from CG BUDGETING, schedule.css, app.js, db.js, config.js, sw.js, icons).
-`supabase/` is the database setup and the picture-reader function. `tools/make_icons.js` remakes the icons.
+`supabase/` is the database setup and the picture-reader function. `docs/icon.svg` is the picture; `node tools/make_icons.mjs` remakes the home-screen icons from it.

@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Shift Match">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <script>/* the chosen light/dark mode is set before anything is drawn, so the page never flashes the wrong colours */
 try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light" || smT === "dark") document.documentElement.setAttribute("data-theme", smT); } catch (e) {}</script>
 <link rel="stylesheet" href="style.css">
@@ -42,7 +42,7 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
 <!-- first time: join your friends' group, or start one -->
 <main id="welcome" class="screen center" hidden>
   <div class="card auth">
-    <div class="logo" aria-hidden="true">SM</div>
+    <div class="logo" aria-hidden="true"><img src="icon.svg" alt=""></div>
     <h1>SHIFT MATCH</h1>
     <p class="muted">See the days you and your friends work together.</p>
     <p id="welcomeOff" class="banner" hidden>This copy of the app isn't connected to its database yet.</p>
@@ -63,7 +63,7 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
 <!-- which person in the group is this phone? (notifications are for that person's shifts) -->
 <main id="whoami" class="screen center" hidden>
   <form id="whoForm" class="card auth">
-    <div class="logo" aria-hidden="true">SM</div>
+    <div class="logo" aria-hidden="true"><img src="icon.svg" alt=""></div>
     <h1>Who are you?</h1>
     <p class="muted">In <b id="whoGroup"></b>. This phone's shift notifications will be for this person.</p>
     <div class="group" id="whoPickWrap"><div id="whoPick" class="pills" role="radiogroup" aria-label="Pick your name"></div></div>
@@ -76,7 +76,7 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
 
 <div id="app" class="screen" hidden>
   <header class="topbar">
-    <div class="brand"><span class="logo sm" aria-hidden="true">SM</span><span>SHIFT MATCH</span></div>
+    <div class="brand"><span class="logo sm" aria-hidden="true"><img src="icon.svg" alt=""></span><span>SHIFT MATCH</span></div>
     <nav class="tabs" aria-label="Sections">
       <button type="button" data-tab="calendar"><svg class="ic"><use href="#i-cal"/></svg><span>Calendar</span></button>
       <button type="button" data-tab="schedules"><svg class="ic"><use href="#i-photo"/></svg><span>Schedules</span></button>

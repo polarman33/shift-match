@@ -4,7 +4,7 @@
    is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "2.0.0";
+  const VERSION = "2.0.1";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DB = window.SM_DB;

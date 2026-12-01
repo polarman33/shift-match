@@ -1,5 +1,5 @@
 /* SHIFT MATCH service worker: the newest files win when online; cached copies keep the app opening offline. */
-const V = "shift-match-2.0.0";
+const V = "shift-match-2.0.1";
 // tapping a shift notification opens the app (or brings it to the front)
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
@@ -8,7 +8,7 @@ self.addEventListener("notificationclick", (e) => {
     return c ? c.focus() : self.clients.openWindow("./");
   }));
 });
-const CORE = ["./", "index.html", "style.css", "schedule.css", "config.js", "db.js", "app.js", "manifest.webmanifest", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const CORE = ["./", "index.html", "style.css", "schedule.css", "config.js", "db.js", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(V).then((c) => Promise.all(CORE.map((u) => fetch(new Request(u, { cache: "reload" })).then((r) => (r.ok ? c.put(u, r) : null)).catch(() => null)))).then(() => self.skipWaiting()));
 });
