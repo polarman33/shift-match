@@ -136,3 +136,41 @@ input.mini { min-height: 40px !important; margin: 0 !important; padding: 6px 8px
 /* the app's picture (icon.svg) */
 .logo { overflow: hidden; background: none; }
 .logo img { display: block; width: 100%; height: 100%; }
+
+/* trades */
+.tab-ic { position: relative; display: inline-flex; }
+.badge { position: absolute; top: -4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--neg); color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--nav-bg); animation: segOn var(--d-pop) var(--e-spring); }
+@media (min-width: 760px) { .badge { top: -8px; right: -10px; } }
+.trade { padding: 16px; }
+.trade-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 16px; }
+.trade-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface2); font-size: 14px; }
+.trade-row + .trade-row { margin-top: 6px; }
+.trade-row span { color: var(--muted); font-weight: 600; flex: 0 0 auto; }
+.trade-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.trade-row.give { box-shadow: inset 3px 0 0 var(--neg); }
+.trade-row.get { box-shadow: inset 3px 0 0 var(--pos); }
+.trade-note { margin: 10px 2px 0; font-size: 14px; font-style: italic; color: var(--muted); }
+.trade-acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.trade-acts .waiting { margin-right: auto; font-size: 13px; font-weight: 600; color: var(--muted); }
+.together-tag.grab { background: color-mix(in srgb, var(--pos) 16%, transparent); color: var(--pos); }
+.list .title.wrap { white-space: normal; }
+.status-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; background: var(--muted); }
+.status-dot.pos { background: var(--pos); } .status-dot.neg { background: var(--neg); }
+.shift-trade { margin: -4px 0 14px; padding: 12px; border-radius: 14px; background: var(--surface2); }
+.shift-trade p { margin: 0 0 10px; font-size: 14px; }
+.shift-trade .row .btn { flex: 1 1 auto; }
+.shift-trade .hint { margin: 10px 0 0; }
+.pick-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 236px; overflow: auto; }
+.pick-list label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--line); cursor: pointer;
+  transition: border-color var(--d-hover) var(--e-out), background-color var(--d-hover) var(--e-out); }
+.pick-list input { position: absolute; opacity: 0; pointer-events: none; }
+.pick-list label:has(input:checked) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 7%, var(--surface)); }
+.pick-list label:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 1px; }
+.pick-list .grow { display: flex; flex-direction: column; min-width: 0; }
+.pick-list b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.pick-list small { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-list .empty { color: var(--muted); font-size: 14px; padding: 10px 2px; }
+.pick-list label.blocked { opacity: .45; cursor: not-allowed; border-style: dashed; }
+#tradeDialog .seg { margin-bottom: 8px; }
+#tradeHelp { margin: 0 0 14px; }

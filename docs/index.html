@@ -36,6 +36,9 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z"/></symbol>
   <symbol id="i-auto" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
   <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4L3 8l4 4"/><path d="M3 8h14"/><path d="M17 20l4-4-4-4"/><path d="M21 16H7"/></symbol>
+  <symbol id="i-give" viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M8 7l4-4 4 4"/><path d="M4 14v4a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M12 21V11"/><path d="M8 17l4 4 4-4"/><path d="M4 10V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v4"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
 </svg>
 
@@ -80,6 +83,7 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
     <nav class="tabs" aria-label="Sections">
       <button type="button" data-tab="calendar"><svg class="ic"><use href="#i-cal"/></svg><span>Calendar</span></button>
       <button type="button" data-tab="schedules"><svg class="ic"><use href="#i-photo"/></svg><span>Schedules</span></button>
+      <button type="button" data-tab="trades"><span class="tab-ic"><svg class="ic"><use href="#i-swap"/></svg><b id="tradeBadge" class="badge" hidden></b></span><span>Trades</span></button>
       <button type="button" data-tab="settings"><svg class="ic"><use href="#i-gear"/></svg><span>Settings</span></button>
     </nav>
     <div class="head-actions">
@@ -159,6 +163,23 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   </section>
 
   <!-- ===== settings ===== -->
+  <!-- ===== trades: swap shifts, put one up for grabs, ask for someone's ===== -->
+  <section id="tab-trades" class="tab" hidden>
+    <p id="tradesOff" class="banner" hidden>Trading isn't switched on yet: whoever set up the app needs to run supabase/02_trades.sql in Supabase.</p>
+    <div id="tradesMain">
+      <div class="quick m">
+        <button type="button" class="qa" data-action="newTrade" data-kind="swap"><span class="qi"><svg class="ic"><use href="#i-swap"/></svg></span>Swap a shift</button>
+        <button type="button" class="qa" data-action="newTrade" data-kind="giveaway"><span class="qi"><svg class="ic"><use href="#i-give"/></svg></span>Give one away</button>
+        <button type="button" class="qa" data-action="newTrade" data-kind="pickup"><span class="qi"><svg class="ic"><use href="#i-ask"/></svg></span>Ask for one</button>
+      </div>
+      <div id="tradesForMe"></div>
+      <div class="section-head m"><h2>Up for grabs</h2></div>
+      <div id="tradesGrabs" class="m"></div>
+      <div id="tradesMineWrap"><div class="section-head m"><h2>Your requests</h2></div><div id="tradesMine" class="m"></div></div>
+      <div id="tradesPastWrap"><div class="section-head m"><h2>Recent</h2></div><ul id="tradesPast" class="list card m"></ul></div>
+    </div>
+  </section>
+
   <section id="tab-settings" class="tab" hidden>
     <div class="card m">
       <span class="label">Your group</span>
@@ -265,6 +286,7 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   <form id="shiftForm" method="dialog">
     <div class="grab" aria-hidden="true"></div>
     <h2 id="shiftTitle">Add a shift</h2>
+    <div id="shiftTrade" class="shift-trade" hidden></div>
     <div class="group">
       <span class="group-label">Who</span>
       <div id="shiftWho" class="pills" role="radiogroup" aria-label="Who"></div>
@@ -300,6 +322,34 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
       <span class="grow"></span>
       <button type="button" class="btn" data-action="closeDialog">Cancel</button>
       <button type="submit" class="btn primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- make a trade: pick the shift(s), add a note, send -->
+<dialog id="tradeDialog" class="sheet">
+  <form id="tradeForm" method="dialog">
+    <div class="grab" aria-hidden="true"></div>
+    <div class="seg" role="radiogroup" aria-label="Kind of trade" id="tradeKind">
+      <label><input type="radio" name="kind" value="swap"><span>Swap</span></label>
+      <label><input type="radio" name="kind" value="giveaway"><span>Give away</span></label>
+      <label><input type="radio" name="kind" value="pickup"><span>Ask for one</span></label>
+    </div>
+    <p id="tradeHelp" class="hint small"></p>
+    <div class="group" id="tradeMineWrap">
+      <span class="group-label" id="tradeMineLabel">Your shift</span>
+      <ul id="tradeMine" class="pick-list" role="radiogroup" aria-labelledby="tradeMineLabel"></ul>
+    </div>
+    <div class="group" id="tradeTheirsWrap">
+      <span class="group-label" id="tradeTheirsLabel">Their shift</span>
+      <ul id="tradeTheirs" class="pick-list" role="radiogroup" aria-labelledby="tradeTheirsLabel"></ul>
+    </div>
+    <label class="field">Message (optional) <input name="note" maxlength="120" autocomplete="off" placeholder="Like: I have a dentist appointment"></label>
+    <p id="tradeMsg" class="msg" role="alert"></p>
+    <div class="actions">
+      <span class="grow"></span>
+      <button type="button" class="btn" data-action="closeDialog">Cancel</button>
+      <button type="submit" class="btn primary" id="tradeSend" data-busy="Sending...">Send</button>
     </div>
   </form>
 </dialog>

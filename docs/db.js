@@ -96,6 +96,11 @@
   const toShift = (s) => ({ id: s.id, pid: s.person_id, date: s.day, start: s.start_t || "", end: s.end_t || "", note: s.note || "" });
   const fromShift = (gid, s) => ({ group_id: gid, person_id: s.pid, day: s.date, start_t: s.start || "", end_t: s.end || "", note: String(s.note || "").slice(0, 80) });
   const toPerson = (p) => ({ id: p.id, name: p.name, color: p.color });
+  const toTrade = (t) => ({
+    id: t.id, kind: t.kind, status: t.status, from: t.from_person, to: t.to_person || null, shift: t.shift_id || null, other: t.other_shift_id || null,
+    s: { date: t.s_day, start: t.s_start || "", end: t.s_end || "" }, o: t.o_day ? { date: t.o_day, start: t.o_start || "", end: t.o_end || "" } : null,
+    note: t.note || "", created: t.created_at, closed: t.closed_at || null, closedBy: t.closed_by || null, reason: t.reason || "",
+  });
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
   // ------------------------------------------------------------------ the data the app uses
@@ -115,8 +120,23 @@
       call("GET", "/rest/v1/group_members", { params: { select: "person_id", group_id: "eq." + gid, user_id: "eq." + session.uid } }),
     ]);
     if (!groups.length || !mine.length) throw new DbError("You're not in this group any more.", "forbidden");
-    return { group: groups[0], people: people.map(toPerson), shifts: shifts.map(toShift), me: mine[0].person_id || null };
+    return { group: groups[0], people: people.map(toPerson), shifts: shifts.map(toShift), me: mine[0].person_id || null, trades: await loadTrades(gid) };
   }
+  // trades for shifts from two weeks ago on (open ones, and recent history). null = this database has no trades yet
+  // (02_trades.sql not run): the rest of the app keeps working and the Trades page says so.
+  async function loadTrades(gid) {
+    const from = new Date(); from.setDate(from.getDate() - 14);
+    try {
+      return (await call("GET", "/rest/v1/trades", { params: { select: "*", group_id: "eq." + gid, s_day: "gte." + isoDay(from), order: "created_at.desc" } })).map(toTrade);
+    } catch (e) {
+      if (/isn't set up yet/.test(e.message)) return null;
+      throw e;
+    }
+  }
+  const tradeCreate = async (kind, shiftId, otherId, note) => toTrade(one(await rpc("trade_create", { p_kind: kind, p_shift: shiftId, p_other: otherId || null, p_note: String(note || "").slice(0, 120) })));
+  const tradeAnswer = async (id, accept) => toTrade(one(await rpc("trade_answer", { p_trade: id, p_accept: !!accept })));
+  const tradeTake = async (id) => toTrade(one(await rpc("trade_take", { p_trade: id })));
+  const tradeCancel = async (id) => toTrade(one(await rpc("trade_cancel", { p_trade: id })));
   async function setMe(gid, pid) { await token(); return call("PATCH", "/rest/v1/group_members", { params: { group_id: "eq." + gid, user_id: "eq." + session.uid }, body: { person_id: pid } }); }
 
   const addPerson = async (gid, name, color) => toPerson(one(await call("POST", "/rest/v1/people", { body: { group_id: gid, name: String(name).trim().slice(0, 40), color: color | 0 }, prefer: rep })));
@@ -156,5 +176,6 @@
     configured, DbError, uid: () => (session && session.uid) || "",
     createGroup, joinGroup, renameGroup, leaveGroup, load, setMe,
     addPerson, updatePerson, deletePerson, saveShift, deleteShift, replaceShifts, readSchedule,
+    tradeCreate, tradeAnswer, tradeTake, tradeCancel,
   };
 })();

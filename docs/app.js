@@ -4,7 +4,7 @@
    is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "2.0.1";
+  const VERSION = "2.1.0";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DB = window.SM_DB;
@@ -298,6 +298,7 @@
         const was = LS.get("sm_me_" + groupId, null);
         if (!data.me && was && person(was)) { data.me = was; DB.setMe(groupId, was).catch(() => {}); }
         if (data.me) LS.set("sm_me_" + groupId, data.me);
+        tradeEvents();
       } catch (e) {
         if (e.kind === "forbidden" || e.kind === "rejoin") { leaveLocal(e.message.includes("signed out") ? e.message : "You're not in that group any more. Join again with its code."); return; }
         if (e.kind === "offline") banner(data.group ? "You're offline. Showing the schedules saved on this phone." : e.message);
@@ -319,7 +320,7 @@
   // ------------------------------------------------------------------ tabs
   let tab = LS.get("sm_tab", "calendar");
   function showTab(t, keepScroll) {
-    if (!["calendar", "schedules", "settings"].includes(t)) t = "calendar";
+    if (!["calendar", "schedules", "trades", "settings"].includes(t)) t = "calendar";
     tab = t; LS.set("sm_tab", t);
     $$(".tab").forEach((s) => { s.hidden = s.id !== "tab-" + t; });
     $$(".tabs button").forEach((b) => { if (b.dataset.tab === t) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -412,7 +413,8 @@
       const p = person(sh.pid), sp = span(sh);
       const bar = sp ? `<div class="timeline"><i style="${pc(p)};left:${(sp[0] / 1440) * 100}%;width:${(Math.min(sp[1], 1440) - sp[0]) / 1440 * 100}%"></i></div>` : "";
       return `<li class="click" data-shift="${sh.id}">${badge(p)}<div class="grow"><div class="title">${esc(p.name)}${isMe(p) ? " (you)" : ""}</div>` +
-        `<div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div>${bar}</div><span class="edit">Edit</span></li>`;
+        `<div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div>${bar}</div>` +
+        `${tradesOn() && grabOf(sh.id) ? '<span class="together-tag grab">Up for grabs</span>' : '<span class="edit">Edit</span>'}</li>`;
     });
     const offPeople = data.people.filter((p) => !st.list.some((sh) => sh.pid === p.id));
     if (offPeople.length && st.list.length) rows.push(`<li><span class="muted small">Off: ${esc(names(offPeople))}</span></li>`);
@@ -435,7 +437,8 @@
     $("#upcomingList").innerHTML = up.length ? up.map((sh) => {
       const p = person(sh.pid), d = parseYmd(sh.date);
       return `<li class="click dated" data-shift="${sh.id}"><span class="date-badge"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { weekday: "short" }))}</span></span>` +
-        `${badge(p, true)}<div class="grow"><div class="title">${esc(p.name)}</div><div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div></div></li>`;
+        `${badge(p, true)}<div class="grow"><div class="title">${esc(p.name)}</div><div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div></div>` +
+        `${tradesOn() && grabOf(sh.id) ? '<span class="together-tag grab">Up for grabs</span>' : ""}</li>`;
     }).join("") : `<li class="empty">No shifts coming up.</li>`;
   }
 
@@ -463,8 +466,10 @@
     if (screen() !== "app") return;
     if (tab === "calendar") renderCalendar();
     else if (tab === "schedules") renderSchedules();
+    else if (tab === "trades") renderTrades();
     else renderSettings();
     if ($("#dayDialog").open) renderDay();
+    renderTradeBadge();
   }
 
   // ------------------------------------------------------------------ reading pictures with the AI (through the group's server)
@@ -624,7 +629,21 @@
     f.date.value = sh ? sh.date : (date || todayStr());
     f.start.value = sh ? sh.start : ""; f.end.value = sh ? sh.end : ""; f.note.value = sh ? sh.note || "" : "";
     $("#shiftDelete").hidden = !sh; $("#shiftMsg").textContent = "";
+    renderShiftTrade(sh);
     openDlg($("#shiftDialog"));
+  }
+  // one-tap trading from the shift itself
+  function renderShiftTrade(sh) {
+    const box = $("#shiftTrade");
+    if (!sh || !tradesOn() || !me() || started(sh)) { box.hidden = true; box.innerHTML = ""; return; }
+    const grab = grabOf(sh.id), pending = openFor(sh.id), mine = sh.pid === data.me;
+    let h = "";
+    if (grab && grab.from !== data.me) h = `<p><b>Up for grabs</b> from ${esc(pname(grab.from))}${grab.note ? ": “" + esc(grab.note) + "”" : ""}</p><div class="row"><button type="button" class="btn primary" data-action="tradeTake" data-trade="${grab.id}" data-busy="Taking...">Take this shift</button></div>`;
+    else if (grab) h = `<p><b>Your shift is up for grabs.</b> It's still yours until someone takes it.</p><div class="row"><button type="button" class="btn" data-action="tradeCancel" data-trade="${grab.id}" data-busy="...">Take it back</button></div>`;
+    else if (mine) h = `<div class="row"><button type="button" class="btn" data-action="tradeFromShift" data-kind="giveaway"><svg class="ic"><use href="#i-give"/></svg>Give away</button><button type="button" class="btn" data-action="tradeFromShift" data-kind="swap"><svg class="ic"><use href="#i-swap"/></svg>Swap</button></div>`;
+    else h = `<div class="row"><button type="button" class="btn" data-action="tradeFromShift" data-kind="pickup"><svg class="ic"><use href="#i-ask"/></svg>Ask for it</button><button type="button" class="btn" data-action="tradeFromShift" data-kind="swap"><svg class="ic"><use href="#i-swap"/></svg>Swap for one of mine</button></div>`;
+    if (pending.length) h += `<p class="hint small">Changing the date or hours of this shift (or deleting it) cancels its ${pending.length === 1 ? "open trade" : pending.length + " open trades"}.</p>`;
+    box.innerHTML = h; box.hidden = false;
   }
   $("#shiftForm").addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -802,6 +821,213 @@
   }
   $("#leadSelect").addEventListener("change", (ev) => { LS.set("sm_lead", +ev.target.value); renderNotif(); checkReminders(); });
 
+  // ------------------------------------------------------------------ trades: swap, give away (up for grabs), ask for a shift
+  // The database does the real work (supabase/02_trades.sql): it checks who's allowed, refuses double-bookings, moves the
+  // shifts and closes the trade in one go, and lets only the first taker win. The app shows the result, then refreshes.
+  const tradesOn = () => Array.isArray(data.trades);
+  const trades = () => data.trades || [];
+  const shiftById = (id) => data.shifts.find((s) => s.id === id);
+  const KIND_WORD = { swap: "swap", giveaway: "up-for-grabs post", pickup: "request" };
+  // a shift can be traded until it starts (one with no hours: until its day is over)
+  const started = (x) => !x || (x.start ? shiftStart(x) : parseYmd(x.date).getTime() + 864e5) <= Date.now();
+  const pname = (id) => (person(id) ? person(id).name : "Someone");
+  const shiftLine = (x) => `${fmtDay(x.date, { weekday: "short", month: "short", day: "numeric" })} · ${fmtRange(x.start, x.end)}`;
+  // an open trade whose shift(s) already started can't happen any more: show it as missed
+  const live = (t) => t.status === "open" && !started(t.s) && !(t.o && started(t.o));
+  const openFor = (shiftId) => trades().filter((t) => live(t) && (t.shift === shiftId || t.other === shiftId));
+  // the database's messages say "12:00–20:00"; say it the way the rest of the app does
+  const nice = (msg) => String(msg || "").replace(/(\d{2}:\d{2})–(\d{2}:\d{2})/g, (_, a, b) => fmtRange(a, b));
+  // would this person be double-booked by working shift x? (same rule as the database's shift_clash; skip = shifts they'd give up)
+  function clashFor(pid, x, skip) {
+    const base = parseYmd(x.date).getTime();
+    const rng = (s) => { const sp = span(s); if (!sp) return null; const off = Math.round((parseYmd(s.date).getTime() - base) / 6e4); return [sp[0] + off, sp[1] + off]; };
+    const r = rng(x);
+    return data.shifts.find((s) => {
+      if (s.pid !== pid || s.id === x.id || (skip || []).includes(s.id) || Math.abs(parseYmd(s.date).getTime() - base) > 1.5 * 864e5) return false;
+      const q = rng(s);
+      return (r && q && q[0] < r[1] && r[0] < q[1]) || ((!x.start || !s.start) && s.date === x.date);
+    });
+  }
+  const grabOf = (shiftId) => trades().find((t) => live(t) && t.kind === "giveaway" && t.shift === shiftId);
+  function tradeLists() {
+    const all = trades(), mine = data.me;
+    return {
+      forMe: all.filter((t) => live(t) && t.to === mine),
+      grabs: all.filter((t) => live(t) && t.kind === "giveaway").sort((a, b) => (a.s.date + a.s.start).localeCompare(b.s.date + b.s.start)),
+      mine: all.filter((t) => live(t) && t.kind !== "giveaway" && t.from === mine),
+      past: all.filter((t) => !live(t)).sort((a, b) => String(b.closed || b.created).localeCompare(String(a.closed || a.created))).slice(0, 20),
+    };
+  }
+  function renderTradeBadge() {
+    const b = $("#tradeBadge"); if (!b) return;
+    const l = tradesOn() && data.me ? tradeLists() : null;
+    const n = l ? l.forMe.length + l.grabs.filter((t) => t.from !== data.me).length : 0;
+    b.textContent = n > 9 ? "9+" : String(n); b.hidden = !n;
+  }
+  const quote = (t) => (t.note ? `<p class="trade-note">“${esc(t.note)}”</p>` : "");
+  const row = (label, x, cls) => `<div class="trade-row${cls ? " " + cls : ""}"><span>${label}</span><b>${esc(shiftLine(x))}</b></div>`;
+  function tradeCard(t, mode) {
+    const from = person(t.from), to = person(t.to);
+    let head = "", body = "", acts = "";
+    if (mode === "forme" && t.kind === "swap") {
+      head = `${esc(pname(t.from))} wants to swap with you`;
+      body = row("You give", t.o, "give") + row("You get", t.s, "get");
+      acts = `<button type="button" class="btn" data-action="tradeDecline" data-trade="${t.id}" data-busy="...">Decline</button><button type="button" class="btn primary" data-action="tradeAccept" data-trade="${t.id}" data-busy="Swapping...">Accept swap</button>`;
+    } else if (mode === "forme") {
+      head = `${esc(pname(t.from))} is asking for your shift`;
+      body = row("Your shift", t.s, "give");
+      acts = `<button type="button" class="btn" data-action="tradeDecline" data-trade="${t.id}" data-busy="...">Decline</button><button type="button" class="btn primary" data-action="tradeAccept" data-trade="${t.id}" data-busy="Giving...">Give it to ${esc(pname(t.from))}</button>`;
+    } else if (mode === "grab") {
+      const mineToo = t.from === data.me;
+      head = mineToo ? "Your shift is up for grabs" : `${esc(pname(t.from))}'s shift is up for grabs`;
+      body = row(mineToo ? "Waiting for someone to take it" : "Shift", t.s, mineToo ? "" : "get");
+      acts = mineToo ? `<button type="button" class="btn danger-ghost" data-action="tradeCancel" data-trade="${t.id}" data-busy="...">Take it back</button>`
+        : `<button type="button" class="btn primary" data-action="tradeTake" data-trade="${t.id}" data-busy="Taking...">Take it</button>`;
+    } else {
+      head = t.kind === "swap" ? `Swap with ${esc(pname(t.to))}` : `Asked ${esc(pname(t.to))} for their shift`;
+      body = t.kind === "swap" ? row("You give", t.s, "give") + row("You get", t.o, "get") : row("You'd get", t.s, "get");
+      acts = `<span class="waiting">Waiting for ${esc(pname(t.to))}</span><button type="button" class="btn danger-ghost" data-action="tradeCancel" data-trade="${t.id}" data-busy="...">Cancel</button>`;
+    }
+    const who = [from, mode === "grab" ? null : to].filter(Boolean);
+    return `<div class="card trade m" data-kind="${t.kind}"><div class="trade-head"><div class="stack">${who.map((p) => badge(p, true)).join("")}</div><b>${head}</b></div>${body}${quote(t)}<div class="trade-acts">${acts}</div></div>`;
+  }
+  function pastText(t) {
+    const f = pname(t.from), to = pname(t.to), by = pname(t.closedBy);
+    if (t.status === "open") return { title: `Missed: the shift started before anyone answered`, cls: "" };
+    if (t.status === "done") {
+      if (t.kind === "giveaway") return { title: `${by} took ${f}'s shift`, cls: "pos" };
+      if (t.kind === "pickup") return { title: `${to} gave ${f} their shift`, cls: "pos" };
+      return { title: `${f} and ${to} swapped shifts`, cls: "pos" };
+    }
+    if (t.status === "declined") return { title: `${to} said no to ${f}'s ${KIND_WORD[t.kind]}`, cls: "neg" };
+    if (t.status === "cancelled") return { title: `${f} cancelled their ${KIND_WORD[t.kind]}`, cls: "" };
+    return { title: `${f}'s ${KIND_WORD[t.kind]} closed: ${t.reason || "it can't happen any more"}`, cls: "" };
+  }
+  function renderTrades() {
+    const on = tradesOn();
+    $("#tradesOff").hidden = on; $("#tradesMain").hidden = !on;
+    if (!on) return;
+    const l = tradeLists();
+    $("#tradesForMe").innerHTML = l.forMe.length ? `<div class="section-head m"><h2>Waiting for your answer</h2></div>` + l.forMe.map((t) => tradeCard(t, "forme")).join("") : "";
+    $("#tradesGrabs").innerHTML = l.grabs.length ? l.grabs.map((t) => tradeCard(t, "grab")).join("")
+      : `<p class="hint">Nothing up for grabs right now. Can't make a shift? Tap <b>Give one away</b> and anyone in the group can take it.</p>`;
+    $("#tradesMineWrap").hidden = !l.mine.length;
+    $("#tradesMine").innerHTML = l.mine.map((t) => tradeCard(t, "mine")).join("");
+    $("#tradesPastWrap").hidden = !l.past.length;
+    $("#tradesPast").innerHTML = l.past.map((t) => {
+      const p = pastText(t);
+      const lines = t.kind === "swap" && t.o ? `${shiftLine(t.s)} ⇄ ${shiftLine(t.o)}` : shiftLine(t.s);
+      return `<li><span class="status-dot ${p.cls}" aria-hidden="true"></span><div class="grow"><div class="title wrap">${esc(p.title)}</div><div class="sub">${esc(lines)}</div></div></li>`;
+    }).join("");
+  }
+
+  // the "make a trade" sheet
+  let tr = null;   // { kind, mine, theirs }
+  function openTrade(kind, pre) {
+    if (!tradesOn()) { toast("Trading isn't switched on yet."); return; }
+    if (!me()) { toast("Pick who you are first (Settings)."); return; }
+    tr = Object.assign({ kind, mine: null, theirs: null }, pre || {});
+    $("#tradeForm").elements.note.value = "";
+    $$('#tradeKind input').forEach((i) => { i.checked = i.value === kind; });
+    renderTradeSheet();
+    openDlg($("#tradeDialog"));
+  }
+  const upcoming = (pred) => data.shifts.filter((s) => person(s.pid) && !started(s) && pred(s))
+    .sort((a, b) => (a.date + (a.start || "99")).localeCompare(b.date + (b.start || "99")));
+  function pickItem(name, sh, checked, extra, blocked) {
+    const p = person(sh.pid);
+    return `<li><label${blocked ? ' class="blocked"' : ""}><input type="radio" name="${name}" value="${sh.id}"${checked && !blocked ? " checked" : ""}${blocked ? " disabled" : ""}>${badge(p, true)}<span class="grow"><b>${esc(shiftLine(sh))}</b><small>${esc(p.name)}${sh.note ? " · " + esc(sh.note) : ""}${extra ? " · " + esc(extra) : ""}${blocked ? " · you already work then" : ""}</small></span></label></li>`;
+  }
+  function renderTradeSheet() {
+    const k = tr.kind, mineList = upcoming((s) => s.pid === data.me), theirList = upcoming((s) => s.pid !== data.me);
+    if (tr.mine && !mineList.some((s) => s.id === tr.mine)) tr.mine = null;
+    if (tr.theirs && !theirList.some((s) => s.id === tr.theirs)) tr.theirs = null;
+    $("#tradeHelp").textContent = k === "swap" ? "Pick your shift, then the one you'd like instead. They get a request to accept."
+      : k === "giveaway" ? "Pick your shift. Anyone in the group can take it: first come, first served. It's yours until someone does."
+      : "Pick the shift you'd like. Its owner gets a request to accept.";
+    $("#tradeMineWrap").hidden = k === "pickup";
+    $("#tradeTheirsWrap").hidden = k === "giveaway";
+    $("#tradeMineLabel").textContent = k === "swap" ? "1. Your shift" : "Your shift";
+    $("#tradeTheirsLabel").textContent = k === "swap" ? "2. The shift you want" : "The shift you want";
+    $("#tradeMine").innerHTML = mineList.length ? mineList.map((s) => pickItem("mine", s, s.id === tr.mine, grabOf(s.id) ? "up for grabs" : "")).join("")
+      : `<li class="empty">You have no upcoming shifts. Upload your schedule first.</li>`;
+    // shifts I can't take because I'd be double-booked (for a swap, my offered shift doesn't count: I'd be giving it up)
+    const skip = k === "swap" && tr.mine ? [tr.mine] : [];
+    const blocked = (s) => !!clashFor(data.me, s, skip);
+    if (tr.theirs && shiftById(tr.theirs) && blocked(shiftById(tr.theirs))) tr.theirs = null;
+    $("#tradeTheirs").innerHTML = theirList.length ? theirList.map((s) => pickItem("theirs", s, s.id === tr.theirs, grabOf(s.id) ? "up for grabs" : "", blocked(s))).join("")
+      : `<li class="empty">Nobody else has upcoming shifts yet.</li>`;
+    $("#tradeSend").textContent = k === "swap" ? "Send swap request" : k === "giveaway" ? "Put it up for grabs" : "Send request";
+    $("#tradeMsg").textContent = "";
+  }
+  $("#tradeKind").addEventListener("change", (ev) => { tr.kind = ev.target.value; renderTradeSheet(); });
+  $("#tradeMine").addEventListener("change", (ev) => { tr.mine = ev.target.value; if (tr.kind === "swap") renderTradeSheet(); });
+  $("#tradeTheirs").addEventListener("change", (ev) => { tr.theirs = ev.target.value; });
+  $("#tradeForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const k = tr.kind, m = $("#tradeMsg"), note = ev.target.elements.note.value.trim();
+    if (k !== "pickup" && !tr.mine) { m.textContent = "Pick your shift."; return; }
+    if (k !== "giveaway" && !tr.theirs) { m.textContent = k === "swap" ? "Pick the shift you want in return." : "Pick the shift you'd like."; return; }
+    // a giveaway taken over by someone who's on that day already is refused by the database; here we only warn the asker
+    const shiftId = k === "pickup" ? tr.theirs : tr.mine, otherId = k === "swap" ? tr.theirs : null;
+    const target = k === "giveaway" ? "" : pname((shiftById(tr.theirs) || {}).pid);
+    busy($("#tradeSend"), async () => {
+      try {
+        await change(() => DB.tradeCreate(k, shiftId, otherId, note));
+        closeDlg($("#tradeDialog"));
+        toast(k === "giveaway" ? "Your shift is up for grabs" : `Request sent to ${target}`);
+        showTab("trades");
+      } catch (e) { await pull(true); if ($("#tradeDialog").open) renderTradeSheet(); m.textContent = nice(e.message); }
+    });
+  });
+
+  // answering, taking, cancelling
+  async function tradeAct(btn, action) {
+    const t = trades().find((x) => x.id === btn.dataset.trade);
+    if (!t) return;
+    const s = t.s, o = t.o, f = pname(t.from);
+    if (action === "accept" && !confirm(t.kind === "swap"
+      ? `Swap with ${f}?\n\nYou give: ${shiftLine(o)}\nYou get: ${shiftLine(s)}`
+      : `Give your shift to ${f}?\n\n${shiftLine(s)}\n\nIt will be ${f}'s shift, not yours.`)) return;
+    if (action === "take" && !confirm(`Take ${f}'s shift?\n\n${shiftLine(s)}\n\nIt will be your shift.`)) return;
+    if (action === "cancel" && !confirm(t.kind === "giveaway" ? "Take your shift back off the up-for-grabs list?" : `Cancel your ${KIND_WORD[t.kind]} to ${pname(t.to)}?`)) return;
+    await busy(btn, async () => {
+      let r;
+      try {
+        r = await change(() => action === "take" ? DB.tradeTake(t.id) : action === "cancel" ? DB.tradeCancel(t.id) : DB.tradeAnswer(t.id, action === "accept"));
+      } catch (e) { toast(nice(e.message)); await pull(true); return; }
+      if (!r || r === true) return;
+      // what really happened (someone may have been quicker)
+      if (r.status === "done" && (r.closedBy === data.me)) {
+        toast(action === "take" ? "It's your shift now" : t.kind === "swap" ? "Swapped. Your calendar is updated." : `It's ${f}'s shift now`);
+        const d = parseYmd(t.s.date); viewY = d.getFullYear(); viewM = d.getMonth(); calAnim = true;
+      } else if (r.status === "declined" && action === "decline") toast("Declined");
+      else if (r.status === "cancelled" && action === "cancel") toast(t.kind === "giveaway" ? "It's off the list. Still your shift." : "Cancelled");
+      else if (r.status === "done") toast(`Too late: ${pname(r.closedBy)} already took it`);
+      else if (r.status === "expired") toast(r.reason || "That can't happen any more");
+      else if (r.status === "cancelled") toast(`${f} cancelled it`);
+      else if (r.status === "declined") toast("That was already declined");
+    });
+  }
+
+  // a heads-up when something new comes in (while the app is open; same rule as shift reminders)
+  function tradeEvents() {
+    if (!tradesOn() || !data.me || !groupId) return;
+    const key = "sm_tseen_" + groupId, seen = LS.get(key, null), next = {};
+    for (const t of trades()) next[t.id] = t.status;
+    LS.set(key, next);
+    if (!seen || !notifOn()) return;   // first look at this group: just remember, don't flood
+    for (const t of trades()) {
+      const was = seen[t.id];
+      if (!was && live(t) && t.to === data.me) showNote(t.kind === "swap" ? `${pname(t.from)} wants to swap shifts` : `${pname(t.from)} is asking for your shift`, shiftLine(t.kind === "swap" ? t.o : t.s) + (t.note ? `\n“${t.note}”` : ""), "trade-" + t.id).catch(() => {});
+      else if (!was && live(t) && t.kind === "giveaway" && t.from !== data.me) showNote(`${pname(t.from)}'s shift is up for grabs`, shiftLine(t.s), "trade-" + t.id).catch(() => {});
+      else if (was === "open" && t.status !== "open" && t.from === data.me && t.closedBy !== data.me) {
+        const p = pastText(t);
+        if (t.status === "done" || t.status === "declined") showNote(p.title, shiftLine(t.s), "trade-" + t.id).catch(() => {});
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ clicks
   document.addEventListener("click", (ev) => {
     const t = ev.target.closest("[data-tab],[data-action],[data-day],[data-shift],[data-person]");
@@ -839,6 +1065,16 @@
     else if (a === "notifToggle") toggleNotif();
     else if (a === "notifTest") testNotif().catch(() => toast("Couldn't show a notification"));
     else if (a === "invite") invite();
+    else if (a === "newTrade") openTrade(t.dataset.kind);
+    else if (a === "tradeFromShift" && editShift) {
+      const sh = editShift, k = t.dataset.kind;
+      const pre = k === "pickup" ? { theirs: sh.id } : k === "giveaway" ? { mine: sh.id } : sh.pid === data.me ? { mine: sh.id } : { theirs: sh.id };
+      closeDlg($("#shiftDialog")); setTimeout(() => openTrade(k, pre), REDUCE ? 0 : 280);
+    }
+    else if (a === "tradeAccept") tradeAct(t, "accept");
+    else if (a === "tradeDecline") tradeAct(t, "decline");
+    else if (a === "tradeTake") tradeAct(t, "take").then(() => { if ($("#shiftDialog").open) closeDlg($("#shiftDialog")); });
+    else if (a === "tradeCancel") tradeAct(t, "cancel").then(() => { if ($("#shiftDialog").open) closeDlg($("#shiftDialog")); });
     else if (a === "changeMe") { whoBack = true; route(); window.scrollTo(0, 0); }
     else if (a === "whoBack") { whoBack = false; route(); }
     else if (a === "leaveGroup") {
@@ -890,11 +1126,12 @@
     if (document.hidden) return;
     if (Date.now() - lastPull > 20000) pull(true); else { render(); checkReminders(); }
   });
-  setInterval(() => { if (!document.hidden && Date.now() - lastPull > 180000) pull(true); }, 60000);
+  // friends' changes: every 3 minutes while the app is open, every 30 seconds while the Trades page is open
+  setInterval(() => { if (!document.hidden && screen() === "app" && Date.now() - lastPull > (tab === "trades" ? 30000 : 180000)) pull(true); }, 15000);
   setInterval(checkReminders, 60000);
   window.addEventListener("online", () => pull(true));
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
-  window.SM = { parseAI, normTime, checkReminders, withText, shiftNote, pull, get data() { return data; } };   // for tests
+  window.SM = { parseAI, normTime, checkReminders, withText, shiftNote, pull, tradeLists, get data() { return data; } };   // for tests
 })();
