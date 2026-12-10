@@ -1,5 +1,5 @@
 /* SHIFT MATCH service worker: the newest files win when online; cached copies keep the app opening offline. */
-const V = "shift-match-2.1.0";
+const V = "shift-match-2.1.1";
 // tapping a shift notification opens the app (or brings it to the front)
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

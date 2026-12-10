@@ -4,7 +4,7 @@
    is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "2.1.0";
+  const VERSION = "2.1.1";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DB = window.SM_DB;
@@ -287,16 +287,30 @@
 
   // ------------------------------------------------------------------ getting the group's latest data
   let lastPull = 0, pulling = null;
+  // this phone's sign-in was reset (e.g. the database moved to another Supabase project): join the same group again
+  // with the code this phone remembers. Same group id afterwards = same group, so nothing else changes.
+  async function rejoin() {
+    const code = data.group && data.group.id === groupId ? data.group.code : "";
+    if (!code) return false;
+    try { const g = await DB.joinGroup(code); return !!g && g.id === groupId; } catch (e) { return false; }
+  }
+  async function loadOrRejoin() {
+    try { return await DB.load(groupId); }
+    catch (e) {
+      if ((e.kind === "forbidden" || e.kind === "rejoin") && await rejoin()) return DB.load(groupId);
+      throw e;
+    }
+  }
   function pull(quiet) {
     if (!groupId || !DB.configured()) return Promise.resolve();
     if (pulling) return pulling;
     pulling = (async () => {
       try {
-        const d = await DB.load(groupId);
+        const d = await loadOrRejoin();
         data = d; saveCache(); lastPull = Date.now(); banner("");
         // rejoined the group: this phone still remembers who it was, so say so again
         const was = LS.get("sm_me_" + groupId, null);
-        if (!data.me && was && person(was)) { data.me = was; DB.setMe(groupId, was).catch(() => {}); }
+        if (!data.me && was && person(was)) { data.me = was; saveCache(); DB.setMe(groupId, was).catch(() => {}); }
         if (data.me) LS.set("sm_me_" + groupId, data.me);
         tradeEvents();
       } catch (e) {
@@ -312,7 +326,10 @@
   async function change(fn, okMsg) {
     try { const r = await fn(); if (okMsg) toast(okMsg); await pull(true); return r === undefined ? true : r; }
     catch (e) {
-      if (e.kind === "forbidden") { leaveLocal("You're not in that group any more. Join again with its code."); return false; }
+      if (e.kind === "forbidden" || e.kind === "rejoin") {
+        if (await rejoin()) { await pull(true); throw new Error("Reconnected to your group. Try that again."); }
+        leaveLocal("You're not in that group any more. Join again with its code."); return false;
+      }
       throw e;
     }
   }

@@ -82,6 +82,8 @@ http.createServer((req, res) => {
       if (req.method === "OPTIONS") return send(res, 204);
       const json = () => { try { return JSON.parse(body || "{}"); } catch (_) { return {}; } };
       if (u.pathname === "/auth/v1/signup") return await session(res);
+      // test only: act like the database moved to a new Supabase project (data copied, every phone's sign-in gone)
+      if (u.pathname === "/__move") { tokens.clear(); await db.exec("delete from public.group_members"); return send(res, 200, { ok: true }); }
       if (u.pathname === "/auth/v1/token") { const t = tokens.get("r:" + json().refresh_token); return t ? tokens2(res, t) : send(res, 400, { error: "invalid_grant" }); }
       const uid = tokens.get(String(req.headers.authorization || "").replace(/^Bearer /, ""));
       if (u.pathname === "/functions/v1/read-schedule") {
