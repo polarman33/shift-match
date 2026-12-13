@@ -4,7 +4,7 @@
    is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "2.2.0";
+  const VERSION = "2.2.1";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DB = window.SM_DB;
@@ -1151,6 +1151,8 @@
       `<dt class="total">Take-home</dt><dd class="total">${money(c.net)}</dd>`;
     const warn = [];
     if (c.noTimes.length) warn.push(`${c.noTimes.length} ${c.noTimes.length === 1 ? "shift has" : "shifts have"} no start and end time, so ${c.noTimes.length === 1 ? "it isn't" : "they aren't"} counted. Add the times to include ${c.noTimes.length === 1 ? "it" : "them"}.`);
+    const long = c.rows.filter((r) => r.worked > 12 * 60);
+    if (long.length) warn.push(`${long.map((r) => fmtDay(r.date, { weekday: "short", month: "short", day: "numeric" }) + " (" + fmtRange(r.start, r.end) + ", " + fmtH(r.worked / 60) + " hrs)").join(", ")} looks too long. Check the times: the picture reader may have mixed up AM and PM.`);
     const hol = Object.keys(HOLIDAYS).filter((d) => d >= per.start && d <= per.end);
     if (hol.length) warn.push(`${hol.map((d) => HOLIDAYS[d] + " (" + fmtDay(d, { month: "short", day: "numeric" }) + ")").join(" and ")} ${hol.length === 1 ? "is" : "are"} in this pay. Ontario holiday pay isn't included, so the real cheque is likely higher.`);
     if (HOLIDAYS[per.payday]) warn.push(`Payday is ${HOLIDAYS[per.payday]}, so this pay may come a day early.`);
