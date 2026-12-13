@@ -93,9 +93,9 @@
   const rpc = (fn, args) => call("POST", "/rest/v1/rpc/" + fn, { body: args || {} });
 
   // database rows <-> the app's shape
-  const toShift = (s) => ({ id: s.id, pid: s.person_id, date: s.day, start: s.start_t || "", end: s.end_t || "", note: s.note || "" });
-  const fromShift = (gid, s) => ({ group_id: gid, person_id: s.pid, day: s.date, start_t: s.start || "", end_t: s.end || "", note: String(s.note || "").slice(0, 80) });
-  const toPerson = (p) => ({ id: p.id, name: p.name, color: p.color });
+  const toShift = (s) => ({ id: s.id, pid: s.person_id, date: s.day, start: s.start_t || "", end: s.end_t || "", note: s.note || "", job2: !!s.job2 });
+  const fromShift = (gid, s) => ({ group_id: gid, person_id: s.pid, day: s.date, start_t: s.start || "", end_t: s.end || "", note: String(s.note || "").slice(0, 80), job2: !!s.job2 });
+  const toPerson = (p) => ({ id: p.id, name: p.name, color: p.color, job2: p.job2 || "" });
   const toTrade = (t) => ({
     id: t.id, kind: t.kind, status: t.status, from: t.from_person, to: t.to_person || null, shift: t.shift_id || null, other: t.other_shift_id || null,
     s: { date: t.s_day, start: t.s_start || "", end: t.s_end || "" }, o: t.o_day ? { date: t.o_day, start: t.o_start || "", end: t.o_end || "" } : null,
@@ -115,8 +115,8 @@
     const from = new Date(); from.setDate(from.getDate() - 60);
     const [groups, people, shifts, mine] = await Promise.all([
       call("GET", "/rest/v1/groups", { params: { select: "id,name,code", id: "eq." + gid } }),
-      call("GET", "/rest/v1/people", { params: { select: "id,name,color", group_id: "eq." + gid, order: "created_at.asc" } }),
-      call("GET", "/rest/v1/shifts", { params: { select: "id,person_id,day,start_t,end_t,note", group_id: "eq." + gid, day: "gte." + isoDay(from), order: "day.asc,start_t.asc" } }),
+      call("GET", "/rest/v1/people", { params: { select: "id,name,color,job2", group_id: "eq." + gid, order: "created_at.asc" } }),
+      call("GET", "/rest/v1/shifts", { params: { select: "id,person_id,day,start_t,end_t,note,job2", group_id: "eq." + gid, day: "gte." + isoDay(from), order: "day.asc,start_t.asc" } }),
       call("GET", "/rest/v1/group_members", { params: { select: "person_id", group_id: "eq." + gid, user_id: "eq." + session.uid } }),
     ]);
     if (!groups.length || !mine.length) throw new DbError("You're not in this group any more.", "forbidden");
@@ -140,7 +140,7 @@
   async function setMe(gid, pid) { await token(); return call("PATCH", "/rest/v1/group_members", { params: { group_id: "eq." + gid, user_id: "eq." + session.uid }, body: { person_id: pid } }); }
 
   const addPerson = async (gid, name, color) => toPerson(one(await call("POST", "/rest/v1/people", { body: { group_id: gid, name: String(name).trim().slice(0, 40), color: color | 0 }, prefer: rep })));
-  const updatePerson = (id, v) => call("PATCH", "/rest/v1/people", { params: { id: "eq." + id }, body: { name: String(v.name).trim().slice(0, 40), color: v.color | 0 } });
+  const updatePerson = (id, v) => call("PATCH", "/rest/v1/people", { params: { id: "eq." + id }, body: Object.assign({ name: String(v.name).trim().slice(0, 40), color: v.color | 0 }, v.job2 === undefined ? {} : { job2: String(v.job2).trim().slice(0, 30) }) });
   const deletePerson = (id) => call("DELETE", "/rest/v1/people", { params: { id: "eq." + id } });
 
   async function saveShift(gid, s) {
@@ -148,12 +148,13 @@
     return toShift(one(await call("POST", "/rest/v1/shifts", { body: fromShift(gid, s), prefer: rep })));
   }
   const deleteShift = (id) => call("DELETE", "/rest/v1/shifts", { params: { id: "eq." + id } });
-  // a new picture wins for its days: that person's old shifts on those days go, the new ones come in
-  async function replaceShifts(gid, pid, rows) {
+  // a new picture wins for its days: that person's old shifts on those days go, the new ones come in.
+  // job2 = the picture is of their other job: only that job's shifts are replaced (and the other way round)
+  async function replaceShifts(gid, pid, rows, job2) {
     const days = [...new Set(rows.map((r) => r.date))];
-    if (days.length) await call("DELETE", "/rest/v1/shifts", { params: { person_id: "eq." + pid, day: "in.(" + days.join(",") + ")" } });
+    if (days.length) await call("DELETE", "/rest/v1/shifts", { params: { person_id: "eq." + pid, day: "in.(" + days.join(",") + ")", job2: "is." + !!job2 } });
     if (!rows.length) return [];
-    return (await call("POST", "/rest/v1/shifts", { body: rows.map((r) => fromShift(gid, Object.assign({}, r, { pid }))), prefer: rep })).map(toShift);
+    return (await call("POST", "/rest/v1/shifts", { body: rows.map((r) => fromShift(gid, Object.assign({}, r, { pid, job2: !!job2 }))), prefer: rep })).map(toShift);
   }
 
   // one picture -> the AI's answer (text with JSON in it), through the read-schedule Edge Function

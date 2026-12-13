@@ -44,8 +44,8 @@ join or start a group > Settings > Shift notifications > Turn on > Allow. (Andro
 ## Publishing an update
 Change the files in `docs/`, bump `VERSION` in `docs/app.js` and `V` in `docs/sw.js`, then in this folder:
 `git add -A && git commit -m "what changed" && git push`. The site updates about a minute later; the app picks it up
-the next time it's opened with internet. Database changes: edit `supabase/01_setup.sql` or `02_trades.sql` and run it
-again in the SQL Editor (both are safe to re-run). Function changes: paste the new `index.ts` into the function's editor and deploy.
+the next time it's opened with internet. Database changes: edit `supabase/01_setup.sql`, `02_trades.sql` or `03_other_job.sql` and run it
+again in the SQL Editor (all are safe to re-run, in that order). Function changes: paste the new `index.ts` into the function's editor and deploy.
 
 ## Testing
 * `node tests/test_sql.mjs`: runs the real database setup on a built-in Postgres and checks the group rules (42 checks).

@@ -39,6 +39,8 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4L3 8l4 4"/><path d="M3 8h14"/><path d="M17 20l4-4-4-4"/><path d="M21 16H7"/></symbol>
   <symbol id="i-give" viewBox="0 0 24 24"><path d="M12 3v10"/><path d="M8 7l4-4 4 4"/><path d="M4 14v4a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-4"/></symbol>
   <symbol id="i-ask" viewBox="0 0 24 24"><path d="M12 21V11"/><path d="M8 17l4 4 4-4"/><path d="M4 10V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v4"/></symbol>
+  <symbol id="i-cash" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
 </svg>
 
@@ -111,6 +113,12 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
         <span class="label" id="meNextLabel">Your next shift</span>
         <b id="meNextWhen" class="me-when"></b>
         <span id="meNextWith" class="me-with"></span>
+      </button>
+
+      <button type="button" id="payCard" class="card pay-card m" data-action="openPay" hidden>
+        <span class="label"><span id="payCardLabel">Your next pay</span><span class="pay-private"><svg class="ic"><use href="#i-lock"/></svg>Only you</span></span>
+        <b id="payCardNet" class="me-when"></b>
+        <span id="payCardSub" class="me-with"></span>
       </button>
 
       <div class="card hero m">
@@ -241,6 +249,10 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
       <div class="group">
         <div id="uploadWho" class="pills" role="radiogroup" aria-label="Whose schedule"></div>
       </div>
+      <div class="group" id="uploadJobWrap" hidden>
+        <span class="group-label">Which job is this schedule for?</span>
+        <div id="uploadJob" class="seg" role="radiogroup" aria-label="Which job"></div>
+      </div>
       <label class="field" id="newPersonField">New person's name (as it's written on the schedule) <input name="newName" maxlength="40" autocomplete="off"></label>
       <p class="hint small">If the picture has lots of names on it, only this person's shifts are taken.</p>
     </div>
@@ -291,6 +303,10 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
       <span class="group-label">Who</span>
       <div id="shiftWho" class="pills" role="radiogroup" aria-label="Who"></div>
     </div>
+    <div class="group" id="shiftJobWrap" hidden>
+      <span class="group-label">Which job</span>
+      <div id="shiftJob" class="seg" role="radiogroup" aria-label="Which job"></div>
+    </div>
     <div class="shift-form">
       <label class="field full">Date <input name="date" type="date" required></label>
       <label class="field">Starts <input name="start" type="time"></label>
@@ -315,7 +331,9 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
     <label class="field">Name <input name="name" maxlength="40" required autocomplete="off"></label>
     <span class="group-label">Colour</span>
     <div id="colorPicker" class="colors" role="radiogroup" aria-label="Colour"></div>
+    <label class="field">Other job <input name="job2" maxlength="30" autocomplete="off" placeholder="Optional, like Best Buy"></label>
     <p id="personShifts" class="hint small"></p>
+    <div id="personJob2" class="job2-box" hidden></div>
     <p id="personMsg" class="msg" role="alert"></p>
     <div class="actions">
       <button type="button" class="btn danger-ghost" data-action="deletePerson" id="personDelete" hidden>Remove</button>
@@ -354,7 +372,40 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
   </form>
 </dialog>
 
+<!-- your pay: only ever for this phone's own person, worked out on the phone (pay.js) -->
+<dialog id="payDialog" class="sheet">
+  <form id="payForm" method="dialog">
+    <div class="grab" aria-hidden="true"></div>
+    <h2>Your pay</h2>
+    <p class="pay-private-line"><svg class="ic"><use href="#i-lock"/></svg>Only you can see this. It's worked out on this phone from your own shifts.</p>
+    <div class="pay-nav">
+      <button type="button" class="icon-btn" data-action="payPrev" aria-label="Earlier pay"><svg class="ic"><use href="#i-left"/></svg></button>
+      <div class="grow"><b id="payDay"></b><small id="payRange"></small></div>
+      <button type="button" class="icon-btn" data-action="payNext" aria-label="Later pay"><svg class="ic"><use href="#i-right"/></svg></button>
+    </div>
+    <div class="pay-big">
+      <span class="label">Take-home (estimate)</span>
+      <b id="payNet" class="big"></b>
+      <span id="paySub" class="muted"></span>
+    </div>
+    <dl id="payLines" class="pay-lines"></dl>
+    <div id="payWarn" class="pay-warn" hidden></div>
+    <h3 class="pay-h">Shifts in this pay</h3>
+    <ul id="payShifts" class="list m"></ul>
+    <h3 class="pay-h">Your pay settings</h3>
+    <label class="field">Hourly pay ($)<input name="rate" type="number" inputmode="decimal" min="0" max="200" step="0.01"></label>
+    <label class="check"><input type="checkbox" name="under18"><span>I'm under 18 (no CPP is taken off until the month after you turn 18)</span></label>
+    <label class="check"><input type="checkbox" name="exempt"><span id="payExemptText">My TD1 form says I'll earn less than the basic personal amount this year, so no income tax is taken off</span></label>
+    <p class="hint small">Estimate for Ontario, paid every 2 weeks, using the CRA's payroll formulas for the year of the pay date. Shifts over 5 hours have a 30 minute unpaid break. Your pay stub can differ if you get vacation pay, stat holiday pay, or filled in your TD1 differently. Students usually get most of the income tax back when they file a tax return.</p>
+    <div class="actions">
+      <span class="grow"></span>
+      <button type="button" class="btn primary" data-action="closeDialog">Done</button>
+    </div>
+  </form>
+</dialog>
+
 <div id="toast" class="toast" role="status" hidden></div>
+<script src="pay.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

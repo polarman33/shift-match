@@ -4,10 +4,11 @@
    is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "2.1.1";
+  const VERSION = "2.2.0";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DB = window.SM_DB;
+  const PAY = window.SM_PAY;
 
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -30,7 +31,12 @@
   const person = (id) => data.people.find((p) => p.id === id);
   const pc = (p) => `--pc:var(--p${(p ? p.color : 0) % COLORS})`;
   const initial = (p) => esc((p.name.trim()[0] || "?").toUpperCase());
-  const badge = (p, sm) => `<span class="pb${sm ? " sm" : ""}" style="${pc(p)}" aria-hidden="true">${initial(p)}</span>`;
+  // a second job (people.job2, like Omar's Best Buy): the same colour, greyed out
+  const pc2 = (p) => `--pc:color-mix(in srgb, var(--p${(p ? p.color : 0) % COLORS}) 40%, #9CA3AF)`;
+  const badge = (p, sm, j2) => `<span class="pb${sm ? " sm" : ""}${j2 ? " j2" : ""}" style="${j2 ? pc2(p) : pc(p)}" aria-hidden="true">${initial(p)}</span>`;
+  const jobName = () => (data.group && data.group.name) || "Work";            // the group's job (Tims)
+  const job2Name = (p) => (p && p.job2) || "Other job";
+  const jobLabel = (sh) => (sh && sh.job2 ? job2Name(person(sh.pid)) : "");
   const selected = () => data.people.filter((p) => !off.has(p.id));
   function nextColor() {
     const used = data.people.map((p) => p.color);
@@ -82,13 +88,14 @@
   }
 
   // ------------------------------------------------------------------ who works when
-  function byDate() {
+  // shifts by day. Working together only counts the group's job; other-job shifts (job2) are kept apart in DAYS2
+  function byDate(job2) {
     const m = new Map();
-    for (const sh of data.shifts) { if (!person(sh.pid)) continue; if (!m.has(sh.date)) m.set(sh.date, []); m.get(sh.date).push(sh); }
+    for (const sh of data.shifts) { if (!person(sh.pid) || !!sh.job2 !== !!job2) continue; if (!m.has(sh.date)) m.set(sh.date, []); m.get(sh.date).push(sh); }
     for (const list of m.values()) list.sort((a, b) => (mins(a.start) ?? 9999) - (mins(b.start) ?? 9999));
     return m;
   }
-  let DAYS = byDate();
+  let DAYS = byDate(), DAYS2 = byDate(true);
   // for one day: which of the compared people work, and whether it's everyone together / some
   function status(date) {
     const sel = selected(), list = DAYS.get(date) || [];
@@ -284,6 +291,7 @@
     });
   });
   $("#whoPick").addEventListener("change", () => { $("#whoForm").elements.name.value = ""; });
+  $("#shiftWho").addEventListener("change", (ev) => { const j = $('#shiftJob input[value="2"]'); renderShiftJob(ev.target.value, !!(j && j.checked)); });
 
   // ------------------------------------------------------------------ getting the group's latest data
   let lastPull = 0, pulling = null;
@@ -318,7 +326,7 @@
         if (e.kind === "offline") banner(data.group ? "You're offline. Showing the schedules saved on this phone." : e.message);
         else if (quiet) banner(e.message); else toast(e.message);
       } finally { pulling = null; }
-      DAYS = byDate(); route(); render(); checkReminders();
+      DAYS = byDate(); DAYS2 = byDate(true); route(); render(); checkReminders();
     })();
     return pulling;
   }
@@ -355,6 +363,7 @@
     if (!has) return;
     const sel = selected(), today = todayStr();
     renderMeNext();
+    renderPayCard();
 
     $("#whoPills").innerHTML = data.people.map((p) =>
       `<label><input type="checkbox" value="${p.id}"${off.has(p.id) ? "" : " checked"}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}</span></label>`).join("");
@@ -369,13 +378,15 @@
     const total = Math.ceil((first.getDay() + last.getDate()) / 7) * 7;
     for (let i = 0; i < total; i++) {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), ds = ymd(d);
-      const st = status(ds);
+      const st = status(ds), l2 = DAYS2.get(ds) || [];
       const who = data.people.filter((p) => st.list.some((sh) => sh.pid === p.id));
+      const who2 = data.people.filter((p) => l2.some((sh) => sh.pid === p.id));
       const cls = ["cd", d.getMonth() !== viewM ? "other" : "", ds === today ? "today" : "", st.kind].filter(Boolean).join(" ");
       const label = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }) +
-        (who.length ? ": " + names(who) + " working" : ": nobody working") + (st.kind === "all" ? ", everyone together" : "");
+        (who.length ? ": " + names(who) + " working" : ": nobody working") + (st.kind === "all" ? ", everyone together" : "") +
+        who2.map((p) => `, ${p.name} at ${job2Name(p)}`).join("");
       cells.push(`<button type="button" class="${cls}" data-day="${ds}" aria-label="${esc(label)}" style="animation-delay:${Math.min(i, 41) * 8}ms">` +
-        `<span class="n">${d.getDate()}</span><span class="dots">${who.slice(0, 6).map((p) => `<i style="${pc(p)}"></i>`).join("")}</span></button>`);
+        `<span class="n">${d.getDate()}</span><span class="dots">${who.slice(0, 6).map((p) => `<i style="${pc(p)}"></i>`).join("")}${who2.slice(0, Math.max(0, 6 - who.length)).map((p) => `<i class="j2" style="${pc2(p)}"></i>`).join("")}</span></button>`);
     }
     const cal = $("#cal");
     cal.innerHTML = cells.join("");
@@ -426,14 +437,15 @@
         `<div class="stack">${st.working.map((p) => badge(p, true)).join("")}</div><div>${esc(t.main)}<small>${esc(who)}${t.sub ? " · " + esc(t.sub) : ""}</small></div></div>`;
     }
     $("#dayOverlap").innerHTML = ov;
-    const rows = st.list.map((sh) => {
-      const p = person(sh.pid), sp = span(sh);
-      const bar = sp ? `<div class="timeline"><i style="${pc(p)};left:${(sp[0] / 1440) * 100}%;width:${(Math.min(sp[1], 1440) - sp[0]) / 1440 * 100}%"></i></div>` : "";
-      return `<li class="click" data-shift="${sh.id}">${badge(p)}<div class="grow"><div class="title">${esc(p.name)}${isMe(p) ? " (you)" : ""}</div>` +
+    const all = st.list.concat(DAYS2.get(ds) || []).sort((a, b) => (mins(a.start) ?? 9999) - (mins(b.start) ?? 9999));
+    const rows = all.map((sh) => {
+      const p = person(sh.pid), sp = span(sh), j2 = !!sh.job2;
+      const bar = sp ? `<div class="timeline"><i${j2 ? ' class="j2"' : ""} style="${j2 ? pc2(p) : pc(p)};left:${(sp[0] / 1440) * 100}%;width:${(Math.min(sp[1], 1440) - sp[0]) / 1440 * 100}%"></i></div>` : "";
+      return `<li class="click${j2 ? " job2-row" : ""}" data-shift="${sh.id}">${badge(p, false, j2)}<div class="grow"><div class="title">${esc(p.name)}${isMe(p) ? " (you)" : ""}${j2 ? `<span class="job-tag">${esc(job2Name(p))}</span>` : ""}</div>` +
         `<div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div>${bar}</div>` +
-        `${tradesOn() && grabOf(sh.id) ? '<span class="together-tag grab">Up for grabs</span>' : '<span class="edit">Edit</span>'}</li>`;
+        `${!j2 && tradesOn() && grabOf(sh.id) ? '<span class="together-tag grab">Up for grabs</span>' : '<span class="edit">Edit</span>'}</li>`;
     });
-    const offPeople = data.people.filter((p) => !st.list.some((sh) => sh.pid === p.id));
+    const offPeople = data.people.filter((p) => !all.some((sh) => sh.pid === p.id));
     if (offPeople.length && st.list.length) rows.push(`<li><span class="muted small">Off: ${esc(names(offPeople))}</span></li>`);
     $("#dayList").innerHTML = rows.join("") || `<li class="empty">Nobody is working this day.</li>`;
   }
@@ -441,21 +453,26 @@
   // ------------------------------------------------------------------ schedules tab
   function renderSchedules() {
     const today = todayStr();
-    $("#peopleList").innerHTML = data.people.length ? data.people.map((p) => {
-      const mine = data.shifts.filter((sh) => sh.pid === p.id);
+    const summary = (mine) => {
       const next = mine.filter((sh) => sh.date >= today).sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")))[0];
       const last = mine.reduce((m, sh) => (sh.date > m ? sh.date : m), "");
-      const sub = mine.length ? `${mine.length} ${mine.length === 1 ? "shift" : "shifts"}` + (next ? ` · next ${fmtDay(next.date)}${next.start ? " " + fmtTime(next.start) : ""}` : last ? ` · last one ${fmtDay(last)}` : "") : "No shifts yet";
-      return `<li class="click" data-person="${p.id}">${badge(p)}<div class="grow"><div class="title">${esc(p.name)}${isMe(p) ? ' <span class="together-tag all">You</span>' : ""}</div><div class="sub">${esc(sub)}</div></div><span class="edit">Edit</span></li>`;
+      return mine.length ? `${mine.length} ${mine.length === 1 ? "shift" : "shifts"}` + (next ? ` · next ${fmtDay(next.date)}${next.start ? " " + fmtTime(next.start) : ""}` : last ? ` · last one ${fmtDay(last)}` : "") : "No shifts yet";
+    };
+    $("#peopleList").innerHTML = data.people.length ? data.people.map((p) => {
+      const sub = summary(data.shifts.filter((sh) => sh.pid === p.id && !sh.job2));
+      let h = `<li class="click" data-person="${p.id}">${badge(p)}<div class="grow"><div class="title">${esc(p.name)}${isMe(p) ? ' <span class="together-tag all">You</span>' : ""}</div><div class="sub">${esc(sub)}</div></div><span class="edit">Edit</span></li>`;
+      // their other job, joined to their row in the greyed colour
+      if (p.job2) h += `<li class="click job2-row" data-person="${p.id}">${badge(p, false, true)}<div class="grow"><div class="title">${esc(p.name)}<span class="job-tag">${esc(p.job2)}</span></div><div class="sub">${esc(summary(data.shifts.filter((sh) => sh.pid === p.id && sh.job2)))}</div></div><span class="edit">Hours</span></li>`;
+      return h;
     }).join("") : `<li class="empty">No one yet. Upload a schedule to add someone.</li>`;
 
     const up = data.shifts.filter((sh) => sh.date >= today && person(sh.pid))
       .sort((a, b) => (a.date + (a.start || "99")).localeCompare(b.date + (b.start || "99"))).slice(0, 12);
     $("#upcomingList").innerHTML = up.length ? up.map((sh) => {
       const p = person(sh.pid), d = parseYmd(sh.date);
-      return `<li class="click dated" data-shift="${sh.id}"><span class="date-badge"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { weekday: "short" }))}</span></span>` +
-        `${badge(p, true)}<div class="grow"><div class="title">${esc(p.name)}</div><div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div></div>` +
-        `${tradesOn() && grabOf(sh.id) ? '<span class="together-tag grab">Up for grabs</span>' : ""}</li>`;
+      return `<li class="click dated${sh.job2 ? " job2-row" : ""}" data-shift="${sh.id}"><span class="date-badge"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { weekday: "short" }))}</span></span>` +
+        `${badge(p, true, sh.job2)}<div class="grow"><div class="title">${esc(p.name)}${sh.job2 ? `<span class="job-tag">${esc(job2Name(p))}</span>` : ""}</div><div class="sub">${esc(fmtRange(sh.start, sh.end))}${sh.note ? " · " + esc(sh.note) : ""}</div></div>` +
+        `${!sh.job2 && tradesOn() && grabOf(sh.id) ? '<span class="together-tag grab">Up for grabs</span>' : ""}</li>`;
     }).join("") : `<li class="empty">No shifts coming up.</li>`;
   }
 
@@ -479,7 +496,7 @@
   }
 
   function render() {
-    DAYS = byDate();
+    DAYS = byDate(); DAYS2 = byDate(true);
     if (screen() !== "app") return;
     if (tab === "calendar") renderCalendar();
     else if (tab === "schedules") renderSchedules();
@@ -533,7 +550,7 @@
     files = Array.from(files || []).filter((f) => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name));
     if (!files.length) { toast("Pick a picture of a schedule"); return; }
     if (up) up.urls.forEach((u) => URL.revokeObjectURL(u));
-    up = { files, urls: files.map((f) => URL.createObjectURL(f)), step: "who", pid: LS.get("sm_lastWho", "") };
+    up = { files, urls: files.map((f) => URL.createObjectURL(f)), step: "who", pid: LS.get("sm_lastWho", ""), job2: false };
     if (!person(up.pid)) up.pid = me() ? data.me : "new";
     $("#thumbs").innerHTML = up.urls.map((u, i) => `<img src="${u}" alt="Schedule picture ${i + 1}">`).join("");
     $("#uploadForm").elements.newName.value = "";
@@ -554,12 +571,16 @@
         `<label><input type="radio" name="who" value="${p.id}"${up.pid === p.id ? " checked" : ""}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}${isMe(p) ? " (you)" : ""}</span></label>`).join("") +
         `<label><input type="radio" name="who" value="new"${up.pid === "new" ? " checked" : ""}><span>+ New person</span></label>`;
       $("#newPersonField").hidden = up.pid !== "new";
+      const p2 = person(up.pid);
+      if (!(p2 && p2.job2)) up.job2 = false;
+      $("#uploadJobWrap").hidden = !(p2 && p2.job2);
+      if (p2 && p2.job2) $("#uploadJob").innerHTML = jobSeg("upjob", p2, up.job2);
       go.textContent = "Read schedule";
     } else if (up.step === "reading") {
-      $("#uploadTitle").textContent = "Reading " + up.name + "'s schedule";
+      $("#uploadTitle").textContent = "Reading " + up.name + "'s " + (up.job2 ? job2Name(person(up.pid)) + " " : "") + "schedule";
       go.textContent = "Reading...";
     } else {
-      $("#uploadTitle").textContent = up.name + "'s shifts";
+      $("#uploadTitle").textContent = up.name + "'s " + (up.job2 ? job2Name(person(up.pid)) + " " : "") + "shifts";
       const n = $$("#reviewList li").filter((li) => $(".tick", li).checked).length;
       go.textContent = up.saving ? "Saving..." : n ? `Save ${n} ${n === 1 ? "shift" : "shifts"}` : "Save";
     }
@@ -621,28 +642,39 @@
         await change(async () => {
           let pid = u.pid !== "new" && person(u.pid) ? u.pid : (findPersonByName(u.name) || {}).id;
           if (!pid) pid = (await DB.addPerson(groupId, u.name, nextColor())).id;
-          await DB.replaceShifts(groupId, pid, rows);
+          await DB.replaceShifts(groupId, pid, rows, u.job2 && !!(person(pid) || {}).job2);
           off.delete(pid); saveOff(); LS.set("sm_lastWho", pid);
         });
       } catch (e) { u.saving = false; if (up === u) { up.msg = e.message; renderUpload(); } return; }
       const fd = parseYmd(rows.map((r) => r.date).sort()[0]);
       viewY = fd.getFullYear(); viewM = fd.getMonth(); calAnim = true;
       closeDlg($("#uploadDialog"));
-      toast(`Saved ${rows.length} ${rows.length === 1 ? "shift" : "shifts"} for ${u.name}`);
+      toast(`Saved ${rows.length} ${rows.length === 1 ? "shift" : "shifts"} for ${u.name}${u.job2 ? " at " + job2Name(person(u.pid)) : ""}`);
       showTab("calendar");
     }
   }
 
   // ------------------------------------------------------------------ shift + person dialogs
+  // the two-button "which job" picker, for someone with a second job
+  const jobSeg = (name, p, j2) => `<label><input type="radio" name="${name}" value="1"${j2 ? "" : " checked"}><span>${esc(jobName())}</span></label>` +
+    `<label><input type="radio" name="${name}" value="2"${j2 ? " checked" : ""}><span>${esc(job2Name(p))}</span></label>`;
+  function renderShiftJob(pid, j2) {
+    const p = person(pid), on = !!(p && p.job2);
+    $("#shiftJobWrap").hidden = !on;
+    $("#shiftJob").innerHTML = on ? jobSeg("job", p, j2) : "";
+  }
   let editShift = null;
-  function openShift(sh, date) {
+  function openShift(sh, date, pre) {
     if (!data.people.length) { toast("Add a person first"); openPerson(null); return; }
+    pre = pre || {};
     editShift = sh || null;
     const f = $("#shiftForm").elements;
-    const pid = sh ? sh.pid : (me() ? data.me : data.people[0].id);
-    $("#shiftTitle").textContent = sh ? "Edit shift" : "Add a shift";
+    const pid = sh ? sh.pid : person(pre.pid) ? pre.pid : (me() ? data.me : data.people[0].id);
+    const j2 = sh ? !!sh.job2 : !!pre.job2;
+    $("#shiftTitle").textContent = (sh ? "Edit " : "Add ") + (j2 ? job2Name(person(pid)) + " hours" : "a shift").replace(/^Edit a shift$/, "Edit shift");
     $("#shiftWho").innerHTML = data.people.map((p) =>
       `<label><input type="radio" name="pid" value="${p.id}"${p.id === pid ? " checked" : ""}><span><i class="dot" style="background:var(--p${p.color % COLORS})"></i>${esc(p.name)}</span></label>`).join("");
+    renderShiftJob(pid, j2);
     f.date.value = sh ? sh.date : (date || todayStr());
     f.start.value = sh ? sh.start : ""; f.end.value = sh ? sh.end : ""; f.note.value = sh ? sh.note || "" : "";
     $("#shiftDelete").hidden = !sh; $("#shiftMsg").textContent = "";
@@ -652,7 +684,7 @@
   // one-tap trading from the shift itself
   function renderShiftTrade(sh) {
     const box = $("#shiftTrade");
-    if (!sh || !tradesOn() || !me() || started(sh)) { box.hidden = true; box.innerHTML = ""; return; }
+    if (!sh || sh.job2 || !tradesOn() || !me() || started(sh)) { box.hidden = true; box.innerHTML = ""; return; }
     const grab = grabOf(sh.id), pending = openFor(sh.id), mine = sh.pid === data.me;
     let h = "";
     if (grab && grab.from !== data.me) h = `<p><b>Up for grabs</b> from ${esc(pname(grab.from))}${grab.note ? ": “" + esc(grab.note) + "”" : ""}</p><div class="row"><button type="button" class="btn primary" data-action="tradeTake" data-trade="${grab.id}" data-busy="Taking...">Take this shift</button></div>`;
@@ -669,10 +701,11 @@
     if (!person(pid)) { m.textContent = "Pick who works this shift."; return; }
     if (!validYmd(f.date.value)) { m.textContent = "Pick a date."; return; }
     if (!!f.start.value !== !!f.end.value) { m.textContent = "Add both times, or leave both empty."; return; }
-    const v = { id: editShift ? editShift.id : undefined, pid, date: f.date.value, start: f.start.value, end: f.end.value, note: f.note.value.trim().slice(0, 80) };
+    const p = person(pid), j2 = !!(p && p.job2) && (ev.target.querySelector('input[name="job"]:checked') || {}).value === "2";
+    const v = { id: editShift ? editShift.id : undefined, pid, date: f.date.value, start: f.start.value, end: f.end.value, note: f.note.value.trim().slice(0, 80), job2: j2 };
     const was = editShift;
     busy(ev.target.querySelector('button[type="submit"]'), async () => {
-      try { await change(() => DB.saveShift(groupId, v)); closeDlg($("#shiftDialog")); toast(was ? "Shift updated" : "Shift added"); }
+      try { await change(() => DB.saveShift(groupId, v)); closeDlg($("#shiftDialog")); toast((was ? "Shift updated" : "Shift added") + (j2 ? " (" + job2Name(p) + ")" : "")); }
       catch (e) { m.textContent = e.message; }
     });
   });
@@ -683,24 +716,44 @@
     const f = $("#personForm").elements;
     $("#personTitle").textContent = p ? "Edit " + p.name : "Add a person";
     f.name.value = p ? p.name : "";
+    f.job2.value = p ? p.job2 || "" : "";
     const color = p ? p.color : nextColor();
     $("#colorPicker").innerHTML = Array.from({ length: COLORS }, (_, i) =>
       `<label><input type="radio" name="color" value="${i}"${i === color % COLORS ? " checked" : ""} aria-label="Colour ${i + 1}"><span style="--pc:var(--p${i})"></span></label>`).join("");
-    const n = p ? data.shifts.filter((sh) => sh.pid === p.id).length : 0;
+    const n = p ? data.shifts.filter((sh) => sh.pid === p.id && !sh.job2).length : 0;
     $("#personShifts").textContent = (isMe(p) ? "This is you. Shift notifications on this phone are for your shifts. " : "") +
       (p ? `${n} ${n === 1 ? "shift" : "shifts"} coming up or recent. To add more, upload another picture of ${isMe(p) ? "your" : "their"} schedule.` : "Then upload their schedule picture, or add shifts by tapping a day on the calendar.");
     $("#personDelete").hidden = !p || isMe(p); $("#personMsg").textContent = "";
+    renderPersonJob2();
     openDlg($("#personDialog"));
+  }
+  // their other job's hours, right on their profile (greyed colour)
+  function renderPersonJob2() {
+    const p = editPerson, box = $("#personJob2");
+    if (!p || !p.job2) { box.hidden = true; box.innerHTML = ""; return; }
+    const today = todayStr();
+    const list = data.shifts.filter((sh) => sh.pid === p.id && sh.job2 && sh.date >= today).sort((a, b) => (a.date + (a.start || "")).localeCompare(b.date + (b.start || "")));
+    box.setAttribute("style", pc2(p));
+    box.innerHTML = `<h3>${esc(p.job2)} hours</h3>` +
+      (list.length ? `<ul>${list.slice(0, 14).map((sh) => `<li data-shift="${sh.id}"><b>${esc(fmtDay(sh.date))}</b><span>${esc(fmtRange(sh.start, sh.end))}</span></li>`).join("")}</ul>`
+        : `<p class="hint small">No ${esc(p.job2)} hours coming up.</p>`) +
+      `<div class="row"><button type="button" class="btn" data-action="addJob2Shift"><svg class="ic"><use href="#i-plus"/></svg>Add ${esc(p.job2)} hours</button></div>` +
+      `<p class="hint small">${esc(p.job2)} shifts show on the calendar in a greyed colour. They don't count as working together and aren't in pay.</p>`;
+    box.hidden = false;
   }
   $("#personForm").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    const f = ev.target.elements, name = f.name.value.trim(), color = +((ev.target.querySelector('input[name="color"]:checked') || {}).value || 0);
+    const f = ev.target.elements, name = f.name.value.trim(), color = +((ev.target.querySelector('input[name="color"]:checked') || {}).value || 0), job2 = f.job2.value.trim().slice(0, 30);
     const same = findPersonByName(name), m = $("#personMsg"), was = editPerson;
     if (!name) { m.textContent = "Type a name."; return; }
     if (same && same !== editPerson) { m.textContent = name + " is already in the group."; return; }
     busy(ev.target.querySelector('button[type="submit"]'), async () => {
       try {
-        await change(() => (was ? DB.updatePerson(was.id, { name, color }) : DB.addPerson(groupId, name, color)));
+        await change(async () => {
+          if (was) return DB.updatePerson(was.id, { name, color, job2 });
+          const np = await DB.addPerson(groupId, name, color);
+          if (job2) await DB.updatePerson(np.id, { name, color, job2 });
+        });
         closeDlg($("#personDialog")); toast(was ? "Saved" : name + " added");
       } catch (e) { m.textContent = e.message; }
     });
@@ -721,7 +774,7 @@
     const mine = span(sh), together = [], sameDay = [];
     for (const p of data.people) {
       if (p.id === sh.pid) continue;
-      const theirs = data.shifts.filter((o) => o.pid === p.id && o.date === sh.date);
+      const theirs = data.shifts.filter((o) => o.pid === p.id && o.date === sh.date && !o.job2);
       if (!theirs.length) continue;
       const parts = [];
       let unknown = false;
@@ -737,6 +790,7 @@
     return { together, sameDay };
   }
   function withText(sh, long) {
+    if (sh.job2) return "At " + jobLabel(sh) + ".";
     const w = withWhom(sh);
     if (!w.together.length && !w.sameDay.length) return "No one else in the group is working then.";
     let t = w.together.length ? "With " + names(w.together.map((x) => x.p)) : "";
@@ -755,9 +809,9 @@
     box.hidden = !sh;
     if (!sh) return;
     const st = sh.start ? shiftStart(sh) : 0;
-    const label = sh.start && st <= Date.now() ? "You're working now" : sh.date === todayStr() ? "Your shift today" : "Your next shift";
+    const label = (sh.start && st <= Date.now() ? "You're working now" : sh.date === todayStr() ? "Your shift today" : "Your next shift") + (sh.job2 ? " · " + jobLabel(sh) : "");
     box.dataset.day = sh.date;
-    box.style.setProperty("--pc", `var(--p${(me() ? me().color : 0) % COLORS})`);
+    box.setAttribute("style", sh.job2 ? pc2(me()) : `--pc:var(--p${(me() ? me().color : 0) % COLORS})`);
     $("#meNextLabel").textContent = label;
     $("#meNextWhen").textContent = (sh.date === todayStr() ? "Today" : fmtDay(sh.date, { weekday: "long", month: "short", day: "numeric" })) + " · " + fmtRange(sh.start, sh.end);
     $("#meNextWith").textContent = withText(sh, true);
@@ -785,7 +839,7 @@
   function shiftNote(sh) {
     const ms = shiftStart(sh) - Date.now();
     return {
-      title: `Work ${ms > 0 ? inText(ms) : "now"} · ${fmtTime(sh.start)}`,
+      title: `${sh.job2 ? jobLabel(sh) : "Work"} ${ms > 0 ? inText(ms) : "now"} · ${fmtTime(sh.start)}`,
       body: `${sh.date === todayStr() ? "Today" : fmtDay(sh.date)} · ${fmtRange(sh.start, sh.end)}${sh.note ? " (" + sh.note + ")" : ""}\n${withText(sh, true)}`,
     };
   }
@@ -949,7 +1003,7 @@
     renderTradeSheet();
     openDlg($("#tradeDialog"));
   }
-  const upcoming = (pred) => data.shifts.filter((s) => person(s.pid) && !started(s) && pred(s))
+  const upcoming = (pred) => data.shifts.filter((s) => person(s.pid) && !s.job2 && !started(s) && pred(s))
     .sort((a, b) => (a.date + (a.start || "99")).localeCompare(b.date + (b.start || "99")));
   function pickItem(name, sh, checked, extra, blocked) {
     const p = person(sh.pid);
@@ -1045,6 +1099,83 @@
     }
   }
 
+  // ------------------------------------------------------------------ your pay (only ever this phone's own person; pay.js does the maths)
+  // Pay settings are kept on this phone only, per person, and never sent to the database.
+  const PAY_DEFAULT = { rate: 17.95, under18: false, exempt: false };
+  const paySettings = () => Object.assign({}, PAY_DEFAULT, LS.get("sm_pay_" + data.me, {}));
+  const money = (x) => (x < 0 ? "−" : "") + "$" + Math.abs(x).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtH = (h) => String(Math.round(h * 100) / 100);
+  // Ontario public holidays (holiday pay isn't in the estimate, so say when a pay has one)
+  const HOLIDAYS = { "2026-12-25": "Christmas", "2026-12-26": "Boxing Day", "2027-01-01": "New Year's Day", "2027-02-15": "Family Day", "2027-03-26": "Good Friday",
+    "2027-05-24": "Victoria Day", "2027-07-01": "Canada Day", "2027-09-06": "Labour Day", "2027-10-11": "Thanksgiving", "2027-12-25": "Christmas", "2027-12-26": "Boxing Day",
+    "2028-01-01": "New Year's Day" };
+  function myCheque(n) {
+    if (!me() || !PAY) return null;
+    const o = paySettings();
+    return PAY.paycheque(data.shifts.filter((sh) => sh.pid === data.me && !sh.job2), PAY.period(n), { rate: o.rate, under18: o.under18, taxExempt: o.exempt });
+  }
+  function renderPayCard() {
+    const box = $("#payCard");
+    const mine = me() && PAY && data.shifts.some((sh) => sh.pid === data.me && !sh.job2);
+    box.hidden = !mine;
+    if (!mine) return;
+    const c = myCheque(PAY.nextPayday(todayStr()).n);
+    box.setAttribute("style", pc(me()));
+    $("#payCardLabel").textContent = "Your next pay · " + (c.period.payday === todayStr() ? "today" : fmtDay(c.period.payday, { weekday: "short", month: "short", day: "numeric" }));
+    $("#payCardNet").textContent = "About " + money(c.net) + " take-home";
+    $("#payCardSub").textContent = `${fmtH(c.hours)} hours · ${money(c.gross)} before deductions`;
+  }
+  let payN = 0;
+  function openPay() {
+    if (!me()) { toast("Pick who you are first (Settings)."); return; }
+    payN = PAY.nextPayday(todayStr()).n;
+    const o = paySettings(), f = $("#payForm").elements;
+    f.rate.value = o.rate; f.under18.checked = !!o.under18; f.exempt.checked = !!o.exempt;
+    renderPay();
+    openDlg($("#payDialog"));
+  }
+  function renderPay() {
+    const c = myCheque(payN); if (!c) return;
+    const per = c.period, today = todayStr(), Y = PAY.YEARS[c.year] || PAY.YEARS[2026];
+    $("#payDay").textContent = (per.payday === today ? "Today, " : per.payday < today ? "Paid " : "Payday ") + fmtDay(per.payday, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    $("#payRange").textContent = `For shifts ${fmtDay(per.start, { weekday: "short", month: "short", day: "numeric" })} – ${fmtDay(per.end, { weekday: "short", month: "short", day: "numeric" })}`;
+    $("#payNet").textContent = money(c.net);
+    $("#paySub").textContent = `${money(c.gross)} before deductions`;
+    const o = paySettings();
+    $("#payLines").innerHTML =
+      `<dt>Hours paid</dt><dd>${fmtH(c.hours)} × ${money(c.rate)}</dd>` +
+      `<dt>Pay before deductions</dt><dd>${money(c.gross)}</dd>` +
+      `<dt>CPP${o.under18 ? " (under 18)" : ""}</dt><dd>${money(-c.cpp)}</dd>` +
+      `<dt>EI</dt><dd>${money(-c.ei)}</dd>` +
+      `<dt>Income tax${o.exempt ? " (TD1 exempt)" : ""}</dt><dd>${money(-c.tax)}</dd>` +
+      `<dt class="total">Take-home</dt><dd class="total">${money(c.net)}</dd>`;
+    const warn = [];
+    if (c.noTimes.length) warn.push(`${c.noTimes.length} ${c.noTimes.length === 1 ? "shift has" : "shifts have"} no start and end time, so ${c.noTimes.length === 1 ? "it isn't" : "they aren't"} counted. Add the times to include ${c.noTimes.length === 1 ? "it" : "them"}.`);
+    const hol = Object.keys(HOLIDAYS).filter((d) => d >= per.start && d <= per.end);
+    if (hol.length) warn.push(`${hol.map((d) => HOLIDAYS[d] + " (" + fmtDay(d, { month: "short", day: "numeric" }) + ")").join(" and ")} ${hol.length === 1 ? "is" : "are"} in this pay. Ontario holiday pay isn't included, so the real cheque is likely higher.`);
+    if (HOLIDAYS[per.payday]) warn.push(`Payday is ${HOLIDAYS[per.payday]}, so this pay may come a day early.`);
+    if (!c.knownYear) warn.push(`Tax amounts for ${c.year} aren't in the app yet, so the newest known year is used.`);
+    if (per.start < ymd(new Date(Date.now() - 58 * 864e5))) warn.push("Shifts this old may not all be on this phone, so this can be too low.");
+    $("#payWarn").innerHTML = warn.map((w) => `<p>${esc(w)}</p>`).join(""); $("#payWarn").hidden = !warn.length;
+    $("#payShifts").innerHTML = c.rows.length ? c.rows.map((r) => {
+      const d = parseYmd(r.date);
+      const sub = r.unpaid ? `${fmtH(r.worked / 60)} hrs − 30 min break` : `${fmtH(r.worked / 60)} hrs`;
+      return `<li class="click dated" data-shift="${r.id}"><span class="date-badge"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { weekday: "short" }))}</span></span>` +
+        `<div class="grow"><div class="title">${esc(fmtRange(r.start, r.end))}</div><div class="sub">${esc(sub)}${r.date > today ? " · coming up" : ""}</div></div><span class="hrs">${fmtH(r.paid / 60)} h</span></li>`;
+    }).join("") : `<li class="empty">No shifts in this pay.</li>`;
+    $("#payExemptText").textContent = `My TD1 form says I'll earn less than $${Y.fed.bpaMax.toLocaleString("en-CA")} in ${c.year}, so no income tax is taken off`;
+    const base = PAY.nextPayday(today).n;
+    $('[data-action="payPrev"]').disabled = payN <= base - 3;
+    $('[data-action="payNext"]').disabled = payN >= base + 4;
+  }
+  $("#payForm").addEventListener("input", () => {
+    const f = $("#payForm").elements, rate = Math.round(Math.min(200, Math.max(0, parseFloat(f.rate.value) || 0)) * 100) / 100;
+    LS.set("sm_pay_" + data.me, { rate, under18: f.under18.checked, exempt: f.exempt.checked });
+    renderPay(); renderPayCard();
+  });
+  $("#payShifts").addEventListener("click", (ev) => { if (ev.target.closest("[data-shift]")) closeDlg($("#payDialog")); }, true);
+  $("#personJob2").addEventListener("click", (ev) => { if (ev.target.closest("[data-shift]")) closeDlg($("#personDialog")); }, true);
+
   // ------------------------------------------------------------------ clicks
   document.addEventListener("click", (ev) => {
     const t = ev.target.closest("[data-tab],[data-action],[data-day],[data-shift],[data-person]");
@@ -1068,6 +1199,9 @@
       renderUpload(); $$('[name="d"]', list).pop().focus();
     }
     else if (a === "addPerson") openPerson(null);
+    else if (a === "openPay") openPay();
+    else if (a === "payPrev" || a === "payNext") { payN += a === "payPrev" ? -1 : 1; renderPay(); }
+    else if (a === "addJob2Shift" && editPerson) { const pid = editPerson.id; closeDlg($("#personDialog")); setTimeout(() => openShift(null, todayStr(), { pid, job2: true }), REDUCE ? 0 : 280); }
     else if (a === "addShiftDay") { const d = dayOpen; closeDlg($("#dayDialog")); setTimeout(() => openShift(null, d), REDUCE ? 0 : 280); }
     else if (a === "deleteShift" && editShift) {
       const id = editShift.id;
@@ -1108,6 +1242,7 @@
     saveOff(); renderCalendar();
   });
   $("#uploadWho").addEventListener("change", (ev) => { up.pid = ev.target.value; up.msg = ""; renderUpload(); if (up.pid === "new") $("#uploadForm").elements.newName.focus(); });
+  $("#uploadJob").addEventListener("change", (ev) => { up.job2 = ev.target.value === "2"; renderUpload(); });
   $("#reviewList").addEventListener("change", (ev) => {
     const li = ev.target.closest("li"); if (!li) return;
     li.classList.toggle("off", !$(".tick", li).checked);
@@ -1150,5 +1285,5 @@
   if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
-  window.SM = { parseAI, normTime, checkReminders, withText, shiftNote, pull, tradeLists, get data() { return data; } };   // for tests
+  window.SM = { parseAI, normTime, checkReminders, withText, shiftNote, pull, tradeLists, myCheque, get data() { return data; } };   // for tests
 })();

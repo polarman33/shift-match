@@ -16,6 +16,7 @@ The group's schedules live in a free Supabase project. Your Groq key is kept the
 It should say "Success. No rows returned".
 Then **New query** again > paste everything from `supabase/02_trades.sql` (shift trading) > **Run**. If it warns about
 "destructive operations", that's only its `drop trigger/policy if exists` lines: tap **Run this query**.
+Then once more with `supabase/03_other_job.sql` (second jobs, like Best Buy hours) > **Run**.
 
 ## 4. Add the picture reader
 1. **Edge Functions** (left menu) > **Deploy a new function** > **Via Editor**.

@@ -174,3 +174,39 @@ input.mini { min-height: 40px !important; margin: 0 !important; padding: 6px 8px
 .pick-list label.blocked { opacity: .45; cursor: not-allowed; border-style: dashed; }
 #tradeDialog .seg { margin-bottom: 8px; }
 #tradeHelp { margin: 0 0 14px; }
+
+/* ---- a second job (like Omar's Best Buy): a greyed-out version of that person's colour */
+.pb.j2 { background: var(--pc); opacity: .9; }
+.cd .dots i.j2 { background: transparent; box-shadow: inset 0 0 0 1.6px var(--pc); }
+.timeline i.j2 { background: var(--pc); }
+.list li.job2-row { background: color-mix(in srgb, var(--surface2) 60%, transparent); }
+.list li.job2-row .title { color: var(--muted); }
+.job-tag { display: inline-block; font-size: 11px; font-weight: 700; color: var(--muted); background: var(--surface2); border-radius: 99px; padding: 1px 7px; margin-left: 6px; vertical-align: 1px; }
+.job2-box { margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; background: var(--surface2); border-left: 5px solid var(--pc); }
+.job2-box h3 { margin: 0 0 6px; font-size: 15px; }
+.job2-box ul { list-style: none; margin: 0 0 10px; padding: 0; font-size: 14px; }
+.job2-box li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.job2-box li:first-child { border-top: 0; }
+.job2-box li span { color: var(--muted); }
+
+/* ---- your pay */
+.pay-card { position: relative; display: block; width: 100%; text-align: left; border: 0; color: var(--text); padding: 16px 18px 16px 22px; overflow: hidden; cursor: pointer; }
+.pay-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--pc, var(--p0)); }
+.pay-card:active { transform: scale(.985); }
+.pay-card .label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.pay-private { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--muted); }
+.pay-private .ic, .pay-private-line .ic { width: 14px; height: 14px; }
+.pay-private-line { display: flex; gap: 6px; align-items: center; margin: -4px 0 12px; font-size: 13px; color: var(--muted); }
+.pay-nav { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; text-align: center; }
+.pay-nav b { display: block; font-size: 17px; }
+.pay-nav small { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }
+.pay-big { text-align: center; padding: 8px 0 6px; }
+.pay-big .big { margin: 2px 0; }
+.pay-lines { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; margin: 10px 0 12px; padding: 14px 16px; border-radius: 14px; background: var(--surface2); font-size: 15px; font-variant-numeric: tabular-nums; }
+.pay-lines dt { color: var(--muted); }
+.pay-lines dd { margin: 0; text-align: right; font-weight: 600; }
+.pay-lines .total { padding-top: 8px; border-top: 1px solid var(--line); color: var(--text); font-weight: 800; }
+.pay-warn { margin: 0 0 12px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--p7) 14%, var(--surface)); font-size: 13px; }
+.pay-warn p { margin: 0; } .pay-warn p + p { margin-top: 6px; }
+.pay-h { margin: 16px 0 8px; font-size: 15px; }
+#payShifts .hrs { font-weight: 700; font-variant-numeric: tabular-nums; }

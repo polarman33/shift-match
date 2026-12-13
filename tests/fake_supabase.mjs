@@ -1,5 +1,5 @@
 // A stand-in for Supabase, for trying SHIFT MATCH on this PC: a real Postgres (PGlite) running the real
-// supabase/01_setup.sql + 02_trades.sql, behind a small copy of Supabase's sign-in and REST API (only the parts the app
+// supabase/01_setup.sql + 02_trades.sql + 03_other_job.sql, behind a small copy of Supabase's sign-in and REST API (only the parts the app
 // uses), and a fake picture reader. Each browser profile/tab origin signs in as a new phone, exactly like the real thing.
 //   node tests/fake_supabase.mjs [port]      then open http://127.0.0.1:<port>/  (and http://localhost:<port>/ as a 2nd phone)
 import http from "http";
@@ -20,6 +20,7 @@ const db = new PGlite();
 await db.exec(fs.readFileSync(path.join(HERE, "supabase_stubs.sql"), "utf8"));
 await db.exec(fs.readFileSync(path.join(ROOT, "supabase", "01_setup.sql"), "utf8"));
 await db.exec(fs.readFileSync(path.join(ROOT, "supabase", "02_trades.sql"), "utf8"));
+await db.exec(fs.readFileSync(path.join(ROOT, "supabase", "03_other_job.sql"), "utf8"));
 
 const tokens = new Map();   // access token -> user id ; "r:"+refresh -> user id
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
@@ -44,7 +45,7 @@ const asUser = (uid, fn) => db.transaction(async (tx) => {
   await tx.exec("set local role authenticated");
   return fn(tx);
 });
-// PostgREST-style filters: col=eq.x | gte.x | in.(a,b)
+// PostgREST-style filters: col=eq.x | gte.x | is.true/false/null | in.(a,b)
 function where(params, args, pre = "") {
   const parts = [];
   for (const [k, v] of params) {
@@ -52,6 +53,7 @@ function where(params, args, pre = "") {
     const i = v.indexOf("."), op = v.slice(0, i), val = v.slice(i + 1), col = pre + name(k);
     if (op === "eq") { args.push(val); parts.push(`${col}::text = $${args.length}`); }
     else if (op === "gte") { args.push(val); parts.push(`${col}::text >= $${args.length}`); }
+    else if (op === "is" && /^(true|false|null)$/.test(val)) parts.push(`${col} is ${val}`);
     else if (op === "in") { args.push(val.replace(/^\(|\)$/g, "").split(",")); parts.push(`${col}::text = any($${args.length}::text[])`); }
     else throw Object.assign(new Error("filter " + op + " not supported"), { status: 400 });
   }
