@@ -7,14 +7,16 @@ const check = (label, cond, extra) => { cond ? (ok++, console.log("  PASS", labe
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 console.log("pay periods");
-check("Fri Dec 18 2026 pays Mon Nov 30 - Sun Dec 13", eq(PAY.period(0), { n: 0, start: "2026-11-30", end: "2026-12-13", payday: "2026-12-18" }), PAY.period(0));
-check("next one: Fri Jan 1 2027 pays Dec 14 - Dec 27", eq(PAY.period(1), { n: 1, start: "2026-12-14", end: "2026-12-27", payday: "2027-01-01" }), PAY.period(1));
-check("the one before: Fri Dec 4 pays Nov 16 - Nov 29", eq(PAY.period(-1), { n: -1, start: "2026-11-16", end: "2026-11-29", payday: "2026-12-04" }));
+check("Fri Dec 18 2026 pays Mon Nov 23 - Sun Dec 6", eq(PAY.period(0), { n: 0, start: "2026-11-23", end: "2026-12-06", payday: "2026-12-18" }), PAY.period(0));
+check("next one: Fri Jan 1 2027 pays Dec 7 - Dec 20", eq(PAY.period(1), { n: 1, start: "2026-12-07", end: "2026-12-20", payday: "2027-01-01" }), PAY.period(1));
+check("the one before: Fri Dec 4 pays Nov 9 - Nov 22", eq(PAY.period(-1), { n: -1, start: "2026-11-09", end: "2026-11-22", payday: "2026-12-04" }));
 check("on Sat Dec 12 the next pay is Dec 18", PAY.nextPayday("2026-12-12").payday === "2026-12-18");
 check("on payday itself it's that day's pay", PAY.nextPayday("2026-12-18").payday === "2026-12-18");
 check("the day after payday it's the next one", PAY.nextPayday("2026-12-19").payday === "2027-01-01");
-check("Sun Dec 13 is in the Dec 18 pay", PAY.periodOfDay("2026-12-13").payday === "2026-12-18");
-check("Mon Dec 14 is in the Jan 1 pay", PAY.periodOfDay("2026-12-14").payday === "2027-01-01");
+check("Sun Dec 6 is in the Dec 18 pay", PAY.periodOfDay("2026-12-06").payday === "2026-12-18");
+check("Mon Dec 7 is in the Jan 1 pay", PAY.periodOfDay("2026-12-07").payday === "2027-01-01");
+check("Sun Dec 20 is in the Jan 1 pay", PAY.periodOfDay("2026-12-20").payday === "2027-01-01");
+check("every period ends 12 days before its payday", [-3, 0, 1, 9].every((n) => (Date.parse(PAY.period(n).payday) - Date.parse(PAY.period(n).end)) / 864e5 === 12));
 check("every payday is a Friday, 14 days apart", [-5, -1, 0, 1, 7, 30].every((n) => new Date(PAY.period(n).payday + "T12:00:00Z").getUTCDay() === 5));
 
 console.log("hours");
@@ -53,13 +55,13 @@ check("a Jan 1 2027 pay uses 2027's numbers (CPP 5.75%, EI 1.64%)", d.year === 2
 
 console.log("a whole cheque");
 const shifts = [
-  { id: "a", date: "2026-11-29", start: "09:00", end: "17:00" },   // before the period
-  { id: "b", date: "2026-11-30", start: "09:00", end: "17:00" },   // 7.5
-  { id: "c", date: "2026-12-02", start: "16:00", end: "21:00" },   // 5
-  { id: "d", date: "2026-12-05", start: "22:00", end: "06:00" },   // 7.5 (overnight)
-  { id: "e", date: "2026-12-08", start: "", end: "" },             // no times
-  { id: "f", date: "2026-12-13", start: "06:00", end: "14:30" },   // 8.5 - .5 = 8
-  { id: "g", date: "2026-12-14", start: "09:00", end: "17:00" },   // next period
+  { id: "a", date: "2026-11-22", start: "09:00", end: "17:00" },   // before the period
+  { id: "b", date: "2026-11-23", start: "09:00", end: "17:00" },   // 7.5
+  { id: "c", date: "2026-11-25", start: "16:00", end: "21:00" },   // 5
+  { id: "d", date: "2026-11-28", start: "22:00", end: "06:00" },   // 7.5 (overnight)
+  { id: "e", date: "2026-12-01", start: "", end: "" },             // no times
+  { id: "f", date: "2026-12-06", start: "06:00", end: "14:30" },   // 8.5 - .5 = 8
+  { id: "g", date: "2026-12-07", start: "09:00", end: "17:00" },   // next period
 ];
 const c = PAY.paycheque(shifts, PAY.period(0), { rate: 17.95 });
 check("only that period's shifts with times count", eq(c.rows.map((r) => r.id), ["b", "c", "d", "f"]), c.rows.map((r) => r.id));

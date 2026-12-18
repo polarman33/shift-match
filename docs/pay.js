@@ -2,8 +2,9 @@
    Nothing here is saved to the database or shown to anyone else.
 
    Pay rules (from the group, Dec 2026)
-    * Paid every 2 weeks on a Friday. Each cheque pays the 2 weeks (Monday to Sunday) that ended the Sunday before:
-      Fri Dec 18 2026 pays Mon Nov 30 - Sun Dec 13 2026, then every 14 days after that (and before).
+    * Paid every 2 weeks on a Friday. Each cheque pays the 2 weeks (Monday to Sunday) that ended 12 days before:
+      Fri Dec 18 2026 pays Mon Nov 23 - Sun Dec 6 2026, then every 14 days after that (and before).
+      (Was Nov 30 - Dec 13 until v2.2.2; the real Dec 18 cheque, $549.96, showed that was a week too late.)
     * A shift longer than 5 hours has a 30 minute unpaid break (Ontario's eating period).
     * Hours x the hourly rate = pay before deductions.
 
@@ -16,8 +17,8 @@
   "use strict";
 
   const PERIOD_DAYS = 14;
-  const ANCHOR = Date.UTC(2026, 10, 30);   // Mon Nov 30 2026: first day of the period paid on Fri Dec 18 2026
-  const PAYDAY_AFTER_START = 18;           // start (Monday) + 18 days = the Friday after the period ends
+  const ANCHOR = Date.UTC(2026, 10, 23);   // Mon Nov 23 2026: first day of the period paid on Fri Dec 18 2026
+  const PAYDAY_AFTER_START = 25;           // start (Monday) + 25 days = the Friday 12 days after the period ends
   const BREAK_AFTER = 5 * 60, BREAK = 30;  // minutes
   const P = 26;                            // pays a year
 
@@ -44,7 +45,7 @@
   const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
 
   // ------------------------------------------------------------------ pay periods
-  // n = 0 is the period paid Fri Dec 18 2026; n = 1 is paid Jan 1 2027; negative numbers go back
+  // n = 0 is the period paid Fri Dec 18 2026 (Nov 23 - Dec 6); n = 1 is paid Jan 1 2027 (Dec 7 - Dec 20); negative go back
   function period(n) {
     n = n || 0;   // no -0
     const start = ANCHOR + n * PERIOD_DAYS * DAY;
