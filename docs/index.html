@@ -389,6 +389,10 @@ try { var smT = JSON.parse(localStorage.getItem("sm_theme")); if (smT === "light
       <span id="paySub" class="muted"></span>
     </div>
     <dl id="payLines" class="pay-lines"></dl>
+    <div id="payActualWrap" class="pay-actual" hidden>
+      <label class="field">What you actually got ($ take-home)<input name="actual" type="number" inputmode="decimal" min="0" max="10000" step="0.01" placeholder="From your pay stub or bank"></label>
+      <p id="payActualMsg" class="hint small"></p>
+    </div>
     <div id="payWarn" class="pay-warn" hidden></div>
     <h3 class="pay-h">Shifts in this pay</h3>
     <ul id="payShifts" class="list m"></ul>

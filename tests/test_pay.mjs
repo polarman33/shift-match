@@ -71,5 +71,14 @@ check("the shift with no times is reported", c.noTimes.length === 1 && c.noTimes
 check("take-home = pay - CPP - EI - tax", Math.abs(c.net - (c.gross - c.cpp - c.ei - c.tax)) < 0.001, c);
 check("$502.60: CPP 21.90, EI 8.19", c.cpp === 21.9 && c.ei === 8.19, c);
 
+console.log("rounding to the cent");
+const half2 = PAY.paycheque([{ date: "2026-12-08", start: "09:00", end: "12:30" }, { date: "2026-12-09", start: "09:00", end: "17:00" }, { date: "2026-12-10", start: "09:00", end: "17:00" }, { date: "2026-12-11", start: "08:30", end: "17:00" }], PAY.period(1), { rate: 17.95 });
+check("3.5 + 7.5 + 7.5 + 8 = 26.5 hrs x $17.95 = $475.675 rounds up to $475.68 (not down by float error)", half2.hours === 26.5 && half2.gross === 475.68, half2.gross);
+check("$475.68 on Jan 1 2027: CPP 0.0575 x 341.07 = 19.61", half2.cpp === 19.61, half2.cpp);
+d = PAY.deductions(234.61, "2026-12-18");
+check("CPP on exactly $100 over the exemption: $5.95", d.cpp === 5.95, d);
+d = PAY.deductions(100.5, "2026-12-18");
+check("EI on $100.50: 1.63815 rounds to 1.64", d.ei === 1.64, d);
+
 console.log(`\n${ok} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

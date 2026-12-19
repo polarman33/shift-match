@@ -210,3 +210,5 @@ input.mini { min-height: 40px !important; margin: 0 !important; padding: 6px 8px
 .pay-warn p { margin: 0; } .pay-warn p + p { margin-top: 6px; }
 .pay-h { margin: 16px 0 8px; font-size: 15px; }
 #payShifts .hrs { font-weight: 700; font-variant-numeric: tabular-nums; }
+.pay-actual { margin: 0 0 12px; }
+.pay-actual .field { margin-bottom: 4px; }

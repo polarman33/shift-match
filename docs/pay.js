@@ -42,7 +42,9 @@
   const toUTC = (s) => { const [y, m, d] = s.split("-").map(Number); return Date.UTC(y, m - 1, d); };
   const fromUTC = (t) => { const d = new Date(t); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
   const DAY = 864e5;
-  const r2 = (x) => Math.round((x + Number.EPSILON) * 100) / 100;
+  // round to the cent, halves up (CRA rule). toFixed(6) first clears float noise: 26.5 x 17.95 is 475.67499999... in
+  // floating point, which a plain Math.round would wrongly take down to 475.67 instead of 475.68.
+  const r2 = (x) => Math.round(Number((x * 100).toFixed(6))) / 100;
 
   // ------------------------------------------------------------------ pay periods
   // n = 0 is the period paid Fri Dec 18 2026 (Nov 23 - Dec 6); n = 1 is paid Jan 1 2027 (Dec 7 - Dec 20); negative go back
@@ -121,7 +123,7 @@
     }
     rows.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
     const hours = paid / 60;
-    const gross = r2(hours * rate);
+    const gross = Math.round(paid * Math.round(rate * 100) / 60) / 100;   // whole cents: minutes x cents an hour / 60
     return Object.assign({ period: per, rows, noTimes, hours, rate, gross }, deductions(gross, per.payday, opt));
   }
 

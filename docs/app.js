@@ -4,7 +4,7 @@
    is, and gets notifications only for that person's shifts. */
 (function () {
   "use strict";
-  const VERSION = "2.2.2";
+  const VERSION = "2.2.3";
   const COLORS = 8;
   const REDUCE = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const DB = window.SM_DB;
@@ -1105,6 +1105,7 @@
   const paySettings = () => Object.assign({}, PAY_DEFAULT, LS.get("sm_pay_" + data.me, {}));
   const money = (x) => (x < 0 ? "−" : "") + "$" + Math.abs(x).toLocaleString("en-CA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fmtH = (h) => String(Math.round(h * 100) / 100);
+  const actualPay = () => LS.get("sm_paid_" + data.me, {});
   // Ontario public holidays (holiday pay isn't in the estimate, so say when a pay has one)
   const HOLIDAYS = { "2026-12-25": "Christmas", "2026-12-26": "Boxing Day", "2027-01-01": "New Year's Day", "2027-02-15": "Family Day", "2027-03-26": "Good Friday",
     "2027-05-24": "Victoria Day", "2027-07-01": "Canada Day", "2027-09-06": "Labour Day", "2027-10-11": "Thanksgiving", "2027-12-25": "Christmas", "2027-12-26": "Boxing Day",
@@ -1159,6 +1160,15 @@
     if (!c.knownYear) warn.push(`Tax amounts for ${c.year} aren't in the app yet, so the newest known year is used.`);
     if (per.start < ymd(new Date(Date.now() - 58 * 864e5))) warn.push("Shifts this old may not all be on this phone, so this can be too low.");
     $("#payWarn").innerHTML = warn.map((w) => `<p>${esc(w)}</p>`).join(""); $("#payWarn").hidden = !warn.length;
+    // a cheque that's been paid: what really came in, next to the estimate (kept on this phone only)
+    const got = actualPay()[per.payday], f = $("#payForm").elements;
+    $("#payActualWrap").hidden = per.payday > today;
+    if (document.activeElement !== f.actual) f.actual.value = got == null ? "" : got.toFixed(2);
+    const diff = got == null ? 0 : Math.round((got - c.net) * 100) / 100;
+    $("#payActualMsg").textContent = got == null ? "Type it in to see how close the estimate was."
+      : Math.abs(diff) < 0.01 ? "Exactly the estimate."
+      : `${money(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the estimate (${(Math.abs(diff) / (c.net || 1) * 100).toFixed(1)}%). ` +
+        (diff > 0 ? "Usually shifts that aren't in the app, vacation pay, holiday pay or a raise." : "Usually a shift that's in the app but wasn't worked, or a different TD1 form.");
     $("#payShifts").innerHTML = c.rows.length ? c.rows.map((r) => {
       const d = parseYmd(r.date);
       const sub = r.unpaid ? `${fmtH(r.worked / 60)} hrs − 30 min break` : `${fmtH(r.worked / 60)} hrs`;
@@ -1170,8 +1180,14 @@
     $('[data-action="payPrev"]').disabled = payN <= base - 3;
     $('[data-action="payNext"]').disabled = payN >= base + 4;
   }
-  $("#payForm").addEventListener("input", () => {
-    const f = $("#payForm").elements, rate = Math.round(Math.min(200, Math.max(0, parseFloat(f.rate.value) || 0)) * 100) / 100;
+  $("#payForm").addEventListener("input", (ev) => {
+    const f = $("#payForm").elements;
+    if (ev.target === f.actual) {
+      const per = PAY.period(payN), all = actualPay(), v = parseFloat(f.actual.value);
+      if (v >= 0 && v <= 10000) all[per.payday] = Math.round(v * 100) / 100; else delete all[per.payday];
+      LS.set("sm_paid_" + data.me, all); renderPay(); return;
+    }
+    const rate = Math.round(Math.min(200, Math.max(0, parseFloat(f.rate.value) || 0)) * 100) / 100;
     LS.set("sm_pay_" + data.me, { rate, under18: f.under18.checked, exempt: f.exempt.checked });
     renderPay(); renderPayCard();
   });
